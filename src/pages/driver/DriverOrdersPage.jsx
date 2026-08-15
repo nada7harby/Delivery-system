@@ -36,8 +36,17 @@ const DriverOrdersPage = () => {
   const myOrders = orders.filter(
     (o) => o.driverId === loggedDriver?.id || o.driver?.id === loggedDriver?.id,
   );
-  const pendingOrders = orders.filter(
-    (o) => o.status === ORDER_STATUS.PENDING && !o.driverId,
+  // Available = the restaurant has accepted it and nobody is delivering it yet.
+  // A pending order has not been confirmed by the kitchen, so there is nothing
+  // for a driver to collect.
+  const availableOrders = orders.filter(
+    (o) =>
+      !o.driverId &&
+      [
+        ORDER_STATUS.CONFIRMED,
+        ORDER_STATUS.PREPARING,
+        ORDER_STATUS.READY,
+      ].includes(o.status),
   );
 
   const tabs = {
@@ -46,7 +55,7 @@ const DriverOrdersPage = () => {
         o.status !== ORDER_STATUS.DELIVERED &&
         o.status !== ORDER_STATUS.CANCELLED,
     ),
-    available: pendingOrders,
+    available: availableOrders,
     completed: myOrders.filter((o) => o.status === ORDER_STATUS.DELIVERED),
   };
 

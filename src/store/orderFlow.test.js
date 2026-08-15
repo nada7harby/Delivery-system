@@ -119,20 +119,20 @@ describe("cancellation policy and refunds", () => {
 });
 
 describe("driver claiming an unassigned order", () => {
-  const makeUnassignedOrder = () => {
+  // An order only becomes claimable once the restaurant has accepted it.
+  const makeUnassignedOrder = (status = ORDER_STATUS.CONFIRMED) => {
     const order = useOrderStore.getState().createOrder({
       customerId: "u1",
       restaurantId: "r1",
       items: [{ id: "r1-p1", name: "Burger", price: 20, quantity: 1 }],
       total: 20,
     });
-    // createOrder kicks off auto-assignment; force the order back to unclaimed.
     useOrderStore.setState((s) => ({
       orders: s.orders.map((o) =>
         o.id === order.id
           ? {
               ...o,
-              status: ORDER_STATUS.PENDING,
+              status,
               driverId: null,
               driver: null,
               awaitingDriverResponse: false,
@@ -143,6 +143,25 @@ describe("driver claiming an unassigned order", () => {
     return order.id;
   };
 
+  it("refuses a pending order the restaurant has not accepted", () => {
+    const id = makeUnassignedOrder(ORDER_STATUS.PENDING);
+    const result = useOrderStore.getState().driverClaimOrder(id, "d1");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/hasn't accepted/i);
+    expect(useOrderStore.getState().getOrderById(id).driverId).toBeNull();
+  });
+
+  it("does not advance the order status when claimed", () => {
+    const id = makeUnassignedOrder(ORDER_STATUS.PREPARING);
+    useOrderStore.getState().driverClaimOrder(id, "d1");
+
+    // Claiming decides who delivers; the kitchen still owns the status.
+    expect(useOrderStore.getState().getOrderById(id).status).toBe(
+      ORDER_STATUS.PREPARING,
+    );
+  });
+
   it("assigns the order to the claiming driver", () => {
     const id = makeUnassignedOrder();
     const result = useOrderStore.getState().driverClaimOrder(id, "d1");
@@ -150,7 +169,6 @@ describe("driver claiming an unassigned order", () => {
     expect(result.success).toBe(true);
     const order = useOrderStore.getState().getOrderById(id);
     expect(order.driverId).toBe("d1");
-    expect(order.status).toBe(ORDER_STATUS.CONFIRMED);
     // Claimed voluntarily, so there is no accept/reject round trip.
     expect(order.awaitingDriverResponse).toBe(false);
   });

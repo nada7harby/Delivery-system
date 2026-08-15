@@ -86,9 +86,18 @@ const DriverDashboard = () => {
     [orders, loggedDriver?.id],
   );
 
+  // Orders the restaurant has accepted that nobody is delivering yet.
   const pendingOrders = useMemo(
     () =>
-      orders.filter((o) => o.status === ORDER_STATUS.PENDING && !o.driverId),
+      orders.filter(
+        (o) =>
+          !o.driverId &&
+          [
+            ORDER_STATUS.CONFIRMED,
+            ORDER_STATUS.PREPARING,
+            ORDER_STATUS.READY,
+          ].includes(o.status),
+      ),
     [orders],
   );
 

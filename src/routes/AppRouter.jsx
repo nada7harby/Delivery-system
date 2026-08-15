@@ -5,6 +5,7 @@ import { useAuthStore, useAppStore, useTrackingStore } from "@/store";
 import ProtectedRoute from "./ProtectedRoute";
 import { ToastContainer, ErrorBoundary, PageLoader } from "@/components";
 import { socket } from "@/services";
+import { getRoleHome } from "@/constants";
 import NotFoundPage from "@/pages/NotFoundPage";
 
 // Every route-level page is lazy so a customer never downloads the admin and
@@ -39,6 +40,21 @@ const DriverOrderDetailPage = lazy(() =>
 );
 const DriverEarningsPage = lazy(() =>
   import("@/pages/driver/DriverEarningsPage"),
+);
+
+// Vendor (restaurant owner)
+const VendorDashboard = lazy(() => import("@/pages/vendor/VendorDashboard"));
+const VendorOrdersPage = lazy(() => import("@/pages/vendor/VendorOrdersPage"));
+const VendorOrderDetailPage = lazy(() =>
+  import("@/pages/vendor/VendorOrderDetailPage"),
+);
+const VendorMenuPage = lazy(() => import("@/pages/vendor/VendorMenuPage"));
+const VendorMenuFormPage = lazy(() =>
+  import("@/pages/vendor/VendorMenuFormPage"),
+);
+const VendorProfilePage = lazy(() => import("@/pages/vendor/VendorProfilePage"));
+const VendorAnalyticsPage = lazy(() =>
+  import("@/pages/vendor/VendorAnalyticsPage"),
 );
 
 // Admin
@@ -148,16 +164,7 @@ const AppRouter = () => {
           path="/login"
           element={
             isAuthenticated ? (
-              <Navigate
-                to={
-                  user?.role === "admin"
-                    ? "/admin"
-                    : user?.role === "driver"
-                    ? "/driver"
-                    : "/"
-                }
-                replace
-              />
+              <Navigate to={getRoleHome(user?.role)} replace />
             ) : (
               <LoginPage />
             )
@@ -166,7 +173,11 @@ const AppRouter = () => {
         <Route
           path="/register"
           element={
-            isAuthenticated ? <Navigate to="/" replace /> : <RegisterPage />
+            isAuthenticated ? (
+              <Navigate to={getRoleHome(user?.role)} replace />
+            ) : (
+              <RegisterPage />
+            )
           }
         />
 
@@ -258,6 +269,72 @@ const AppRouter = () => {
           element={
             <ProtectedRoute allowedRoles={["driver"]}>
               <DriverEarningsPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Vendor (restaurant) routes */}
+        <Route
+          path="/vendor"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/orders"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorOrdersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/order/:id"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorOrderDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/menu"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorMenuPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/menu/create"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorMenuFormPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/menu/:id/edit"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorMenuFormPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/analytics"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorAnalyticsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/vendor/profile"
+          element={
+            <ProtectedRoute allowedRoles={["vendor"]}>
+              <VendorProfilePage />
             </ProtectedRoute>
           }
         />

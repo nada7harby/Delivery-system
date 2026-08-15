@@ -16,7 +16,7 @@ import {
   MapSimulation,
   Modal,
 } from "@/components";
-import { ORDER_STATUS, STATUS_LABELS } from "@/constants";
+import { ORDER_STATUS, STATUS_LABELS, ROLES } from "@/constants";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCheck,
@@ -35,23 +35,16 @@ import {
 } from "@/utils/icons";
 import clsx from "clsx";
 
-// Unassigned orders are claimed, not "accepted" — see handleClaim below.
-// Everything from CONFIRMED onward is a state the assigned driver owns.
+/**
+ * Actions the driver owns.
+ *
+ * Confirming, preparing and marking food ready belong to the restaurant — the
+ * driver's responsibility starts at pickup, and only once the kitchen has said
+ * the order is ready.
+ */
 const NEXT_STATUS_ACTIONS = {
-  [ORDER_STATUS.CONFIRMED]: {
-    label: "Start Preparing",
-    icon: faUtensils,
-    status: ORDER_STATUS.PREPARING,
-    variant: "primary",
-  },
-  [ORDER_STATUS.PREPARING]: {
-    label: "Ready for Pickup",
-    icon: faBox,
-    status: ORDER_STATUS.READY,
-    variant: "primary",
-  },
   [ORDER_STATUS.READY]: {
-    label: "Picked Up",
+    label: "Confirm Pickup",
     icon: faMotorcycle,
     status: ORDER_STATUS.PICKED_UP,
     variant: "primary",
@@ -68,6 +61,12 @@ const NEXT_STATUS_ACTIONS = {
     status: ORDER_STATUS.DELIVERED,
     variant: "success",
   },
+};
+
+// While the kitchen still has the order, the driver waits.
+const WAITING_ON_KITCHEN = {
+  [ORDER_STATUS.CONFIRMED]: "The restaurant has accepted and will start cooking.",
+  [ORDER_STATUS.PREPARING]: "Food is being prepared. Head over — pickup unlocks when it's ready.",
 };
 
 const DriverOrderDetailPage = () => {
@@ -137,9 +136,16 @@ const DriverOrderDetailPage = () => {
     Boolean(loggedDriver?.id) &&
     (order.driverId === loggedDriver.id || order.driver?.id === loggedDriver.id);
   const isAwaitingResponse = Boolean(order.awaitingDriverResponse && isMyOrder);
-  // Unassigned and still pending → any online driver may take it.
+  // Claimable once the restaurant has accepted, until someone collects it.
   const isClaimable =
-    order.status === ORDER_STATUS.PENDING && !order.driverId && !isMyOrder;
+    !order.driverId &&
+    !isMyOrder &&
+    [
+      ORDER_STATUS.CONFIRMED,
+      ORDER_STATUS.PREPARING,
+      ORDER_STATUS.READY,
+    ].includes(order.status);
+  const waitingOnKitchen = isMyOrder ? WAITING_ON_KITCHEN[order.status] : null;
   const alreadyDeclined = (order.rejectedDriverIds || []).includes(
     loggedDriver?.id,
   );
@@ -241,7 +247,10 @@ const DriverOrderDetailPage = () => {
     setIsUpdating(true);
     await new Promise((r) => setTimeout(r, 600));
 
-    const result = updateOrderStatus(order.id, nextAction.status);
+    const result = updateOrderStatus(order.id, nextAction.status, "", {
+      actorRole: ROLES.DRIVER,
+    });
+
     if (result.success) {
       addToast({
         type: "success",
@@ -251,6 +260,12 @@ const DriverOrderDetailPage = () => {
       if (nextAction.status === ORDER_STATUS.DELIVERED) {
         stopTracking();
       }
+    } else {
+      addToast({
+        type: "warning",
+        title: "Couldn't update",
+        message: result.error,
+      });
     }
     setIsUpdating(false);
   };
@@ -493,6 +508,19 @@ const DriverOrderDetailPage = () => {
                 </div>
               )}
 
+              {/* Kitchen still has it — nothing for the driver to do yet. */}
+              {isMyOrder && !isAwaitingResponse && waitingOnKitchen && (
+                <div className="rounded-2xl bg-amber-50 dark:bg-amber-900/20 p-4">
+                  <p className="font-bold text-amber-800 dark:text-amber-200 text-sm mb-1">
+                    <FontAwesomeIcon icon={faUtensils} className="mr-2" />
+                    Waiting on the restaurant
+                  </p>
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
+                    {waitingOnKitchen}
+                  </p>
+                </div>
+              )}
+
               {isMyOrder && !isAwaitingResponse && nextAction && (
                 <div className="space-y-4">
                   <Button
@@ -507,8 +535,8 @@ const DriverOrderDetailPage = () => {
                   </Button>
 
                   {order.status === ORDER_STATUS.READY && (
-                    <p className="text-[10px] text-center text-gray-400 animate-bounce">
-                      Arrived at restaurant? Click Picked Up ↑
+                    <p className="text-[10px] text-center text-gray-400">
+                      Collected the order? Confirm pickup above.
                     </p>
                   )}
                 </div>

@@ -10,6 +10,7 @@ import { ROLES } from "@/constants/roles";
 import useDriverStore from "@/store/driverStore";
 import { socket } from "@/services";
 import { selectBestDriver } from "@/utils/assignment";
+import { buildSeedOrders } from "@/constants/seedOrders";
 
 // v3 adds vendor lifecycle fields (confirmedAt, preparingAt, readyAt,
 // prepMinutes, rejection metadata) and decouples driver assignment from the
@@ -747,7 +748,8 @@ const useOrderStore = create(
               ? o
               : {
                   ...o,
-                  status: ORDER_STATUS.CONFIRMED,
+                  // Status is untouched: claiming decides *who* delivers, the
+                  // restaurant still decides when the food is ready.
                   updatedAt: now,
                   driverId: driver.id,
                   driver: {
@@ -767,9 +769,10 @@ const useOrderStore = create(
                   timeline: [
                     ...o.timeline,
                     {
-                      status: ORDER_STATUS.CONFIRMED,
+                      status: o.status,
                       timestamp: now,
                       note: `${driver.name} claimed this delivery`,
+                      actorRole: ROLES.DRIVER,
                     },
                   ],
                 },
@@ -860,7 +863,9 @@ const useOrderStore = create(
             o.id === orderId
               ? {
                   ...o,
-                  status: ORDER_STATUS.PENDING,
+                  // The order keeps its kitchen-side status. A driver declining
+                  // a delivery must not drag the food back to "pending" and
+                  // make the restaurant re-accept work it has already started.
                   updatedAt: now,
                   driverId: null,
                   driver: null,
@@ -881,9 +886,10 @@ const useOrderStore = create(
                   timeline: [
                     ...o.timeline,
                     {
-                      status: ORDER_STATUS.PENDING,
+                      status: o.status,
                       timestamp: now,
                       note: reason,
+                      actorRole: ROLES.DRIVER,
                     },
                   ],
                 }
@@ -1271,205 +1277,27 @@ const useOrderStore = create(
         };
       },
 
-      // Seed sample orders for demo
-      seedOrders: (userId) => {
-        const { orders } = get();
-        if (orders.length > 0) return;
+      // Seeds the deterministic demo history. Existing orders are left alone.
+      seedOrders: () => {
+        if (get().orders.length > 0) return;
 
-        const sampleOrders = [
-          {
-            id: "ORD-DEMO001",
-            customerId: userId,
-            customerName: "Alice Johnson",
-            customerAddress: "123 Main St, Springfield",
-            restaurantId: "r1",
-            restaurantName: "Flame House Grill",
-            items: [
-              {
-                id: "r1-p1",
-                name: "Smoked Double Burger",
-                price: 14.99,
-                quantity: 2,
-              },
-              {
-                id: "r1-p5",
-                name: "Iced Peach Tea",
-                price: 3.99,
-                quantity: 1,
-              },
-            ],
-            subtotal: 33.97,
-            deliveryFee: 0,
-            tax: 2.72,
-            discount: 0,
-            tip: 3,
-            total: 39.69,
-            paymentMethod: "card",
-            paymentStatus: "paid",
-            transactionId: "txn_demo_001",
-            status: ORDER_STATUS.DELIVERED,
-            notes: "No onions please",
-            createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-            updatedAt: new Date(Date.now() - 3600000 * 22).toISOString(),
-            pickupLocation: {
-              lat: 40.7131,
-              lng: -74.0072,
-              name: "Flame House Grill",
-            },
-            deliveryLocation: {
-              lat: 40.7206,
-              lng: -74.0012,
-              address: "123 Main St, Springfield",
-            },
-            driverId: "d1",
-            assignedAt: new Date(Date.now() - 3600000 * 23.8).toISOString(),
-            expectedDeliveryTime: new Date(
-              Date.now() - 3600000 * 22.4,
-            ).toISOString(),
-            actualDeliveryTime: new Date(
-              Date.now() - 3600000 * 22,
-            ).toISOString(),
-            onTheWayAt: new Date(Date.now() - 3600000 * 22.3).toISOString(),
-            isDelayed: false,
-            delayMinutes: 0,
-            delayReason: null,
-            riskFlags: [],
-            lastLocationUpdateAt: new Date(
-              Date.now() - 3600000 * 22.1,
-            ).toISOString(),
-            driver: {
-              id: "d1",
-              name: "Ahmed Driver",
-              rating: 4.9,
-              vehicleType: "Motorcycle",
-              phone: "+20 123-456-7890",
-              currentLocation: { lat: 40.7306, lng: -73.9352 }
-            },
-            autoAssigned: true,
-            assignmentScore: -0.72,
-            awaitingDriverResponse: false,
-            rejectedDriverIds: [],
-            rating: 5,
-            estimatedTime: 0,
-            timeline: [
-              {
-                status: ORDER_STATUS.PENDING,
-                timestamp: new Date(Date.now() - 3600000 * 24).toISOString(),
-                note: "Order placed",
-              },
-              {
-                status: ORDER_STATUS.CONFIRMED,
-                timestamp: new Date(Date.now() - 3600000 * 23.8).toISOString(),
-                note: "Driver assigned",
-              },
-              {
-                status: ORDER_STATUS.PREPARING,
-                timestamp: new Date(Date.now() - 3600000 * 23.5).toISOString(),
-                note: "Kitchen confirmed",
-              },
-              {
-                status: ORDER_STATUS.DELIVERED,
-                timestamp: new Date(Date.now() - 3600000 * 22).toISOString(),
-                note: "Delivered",
-              },
-            ],
-          },
-          {
-            id: "ORD-DEMO002",
-            customerId: userId,
-            customerName: "Alice Johnson",
-            customerAddress: "456 Oak Ave, Springfield",
-            restaurantId: "r3",
-            restaurantName: "Urban Slice",
-            items: [
-              {
-                id: "r3-p1",
-                name: "Truffle Mushroom Pizza",
-                price: 16.99,
-                quantity: 1,
-              },
-              {
-                id: "r3-p4",
-                name: "Tiramisu Cup",
-                price: 6.75,
-                quantity: 2,
-              },
-            ],
-            subtotal: 30.49,
-            deliveryFee: 0,
-            tax: 2.44,
-            discount: 0,
-            tip: 0,
-            total: 32.93,
-            paymentMethod: "cash",
-            paymentStatus: "pending",
-            transactionId: null,
-            status: ORDER_STATUS.ON_THE_WAY,
-            notes: "",
-            createdAt: new Date(Date.now() - 1800000).toISOString(),
-            updatedAt: new Date(Date.now() - 600000).toISOString(),
-            pickupLocation: {
-              lat: 40.7156,
-              lng: -74.0018,
-              name: "Urban Slice",
-            },
-            deliveryLocation: {
-              lat: 40.7228,
-              lng: -74.016,
-              address: "456 Oak Ave, Springfield",
-            },
-            driverId: "d2",
-            assignedAt: new Date(Date.now() - 1500000).toISOString(),
-            expectedDeliveryTime: new Date(Date.now() - 300000).toISOString(),
-            actualDeliveryTime: null,
-            onTheWayAt: new Date(Date.now() - 600000).toISOString(),
-            isDelayed: true,
-            delayMinutes: 5,
-            delayReason: "ETA passed",
-            riskFlags: [],
-            lastLocationUpdateAt: new Date(Date.now() - 10000).toISOString(),
-            driver: {
-              id: "d2",
-              name: "Maria Garcia",
-              rating: 4.6,
-              vehicleType: "Bicycle",
-              phone: "+1 555-0104",
-              currentLocation: { lat: 40.7188, lng: -74.01 }
-            },
-            autoAssigned: true,
-            assignmentScore: -0.64,
-            awaitingDriverResponse: false,
-            rejectedDriverIds: [],
-            rating: null,
-            estimatedTime: 10,
-            timeline: [
-              {
-                status: ORDER_STATUS.PENDING,
-                timestamp: new Date(Date.now() - 1800000).toISOString(),
-                note: "Order placed",
-              },
-              {
-                status: ORDER_STATUS.CONFIRMED,
-                timestamp: new Date(Date.now() - 1500000).toISOString(),
-                note: "Driver assigned",
-              },
-              {
-                status: ORDER_STATUS.PREPARING,
-                timestamp: new Date(Date.now() - 1200000).toISOString(),
-                note: "Preparing",
-              },
-              {
-                status: ORDER_STATUS.ON_THE_WAY,
-                timestamp: new Date(Date.now() - 600000).toISOString(),
-                note: "On the way",
-              },
-            ],
-          },
-        ];
-
-        set({ orders: sampleOrders });
-        useDriverStore.getState().syncActiveOrderCounts(sampleOrders);
+        const seeded = buildSeedOrders();
+        set({ orders: seeded });
+        useDriverStore.getState().syncActiveOrderCounts(seeded);
       },
+
+      // Admin-only: wipe and re-seed the demo dataset.
+      resetDemoOrders: () => {
+        const seeded = buildSeedOrders();
+        set({
+          orders: seeded,
+          assignmentStatusByOrder: {},
+          cancellationAttemptsByOrder: {},
+          cancellationHistory: [],
+        });
+        useDriverStore.getState().syncActiveOrderCounts(seeded);
+      },
+
 
       clearError: () => set({ error: null }),
       setLoading: (v) => set({ isLoading: v }),

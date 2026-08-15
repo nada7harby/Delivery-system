@@ -15,14 +15,47 @@ import {
   faChevronRight,
   faSun,
   faMoon,
+  faUser,
+  faUtensils,
+  faChartLine,
+  faStore,
 } from "@/utils/icons";
 import clsx from "clsx";
 
-const DRIVER_NAV = [
-  { to: "/driver", label: "Dashboard", icon: faChartBar, exact: true },
-  { to: "/driver/orders", label: "My Orders", icon: faClipboardList },
-  { to: "/driver/earnings", label: "Earnings", icon: faDollarSign },
-];
+/**
+ * Sidebar contents per dashboard role. Adding a role means adding an entry
+ * here — no ternaries scattered through the layout.
+ */
+const ROLE_NAV = {
+  driver: [
+    { to: "/driver", label: "Dashboard", icon: faChartBar, exact: true },
+    { to: "/driver/orders", label: "My Orders", icon: faClipboardList },
+    { to: "/driver/earnings", label: "Earnings", icon: faDollarSign },
+    { to: "/driver/profile", label: "Profile", icon: faUser },
+  ],
+  vendor: [
+    { to: "/vendor", label: "Overview", icon: faChartBar, exact: true },
+    { to: "/vendor/orders", label: "Orders", icon: faClipboardList },
+    { to: "/vendor/menu", label: "Menu", icon: faUtensils },
+    { to: "/vendor/analytics", label: "Analytics", icon: faChartLine },
+    { to: "/vendor/profile", label: "Restaurant", icon: faStore },
+  ],
+  admin: [
+    { to: "/admin", label: "Dashboard", icon: faChartBar, exact: true },
+    { to: "/admin/restaurants", label: "Restaurants", icon: faBuilding },
+    { to: "/admin/live-tracking", label: "Live Tracking", icon: faSatellite },
+    { to: "/admin/heatmap", label: "Heatmap", icon: faFire },
+    { to: "/admin/orders", label: "All Orders", icon: faClipboardList },
+    { to: "/admin/drivers", label: "Drivers", icon: faMotorcycle },
+    { to: "/admin/customers", label: "Customers", icon: faUsers },
+  ],
+};
+
+const ROLE_TITLE = {
+  driver: "Driver Dashboard",
+  vendor: "Restaurant Dashboard",
+  admin: "Admin Panel",
+};
 
 const DashboardLayout = ({ children, role = "driver" }) => {
   const navigate = useNavigate();
@@ -35,17 +68,7 @@ const DashboardLayout = ({ children, role = "driver" }) => {
     toggleSidebar,
   } = useAppStore();
 
-  const adminNav = [
-    { to: "/admin", label: "Dashboard", icon: faChartBar, exact: true },
-    { to: "/admin/restaurants", label: "Restaurants", icon: faBuilding },
-    { to: "/admin/live-tracking", label: "Live Tracking", icon: faSatellite },
-    { to: "/admin/heatmap", label: "Heatmap", icon: faFire },
-    { to: "/admin/orders", label: "All Orders", icon: faClipboardList },
-    { to: "/admin/drivers", label: "Drivers", icon: faMotorcycle },
-    { to: "/admin/customers", label: "Customers", icon: faUsers },
-  ];
-
-  const nav = role === "admin" ? adminNav : DRIVER_NAV;
+  const nav = ROLE_NAV[role] || ROLE_NAV.driver;
 
   const handleLogout = () => {
     logout();
@@ -158,7 +181,7 @@ const DashboardLayout = ({ children, role = "driver" }) => {
               <FontAwesomeIcon icon={isDarkMode ? faSun : faMoon} />
             </button>
             <span className="text-sm text-[#6b4040] dark:text-[#c9a97a] hidden sm:block capitalize">
-              {role === "admin" ? "Admin Panel" : "Driver Dashboard"}
+              {ROLE_TITLE[role] || ROLE_TITLE.driver}
             </span>
           </div>
         </header>
