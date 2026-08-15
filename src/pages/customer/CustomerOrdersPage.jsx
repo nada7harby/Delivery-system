@@ -10,14 +10,10 @@ import {
   faStar,
   faUtensils,
 } from "@/utils/icons";
-import {
-  useOrderStore,
-  useAuthStore,
-  useCartStore,
-  useAppStore,
-} from "@/store";
+import { useOrderStore, useAuthStore, useAppStore } from "@/store";
+import { useCartActions } from "@/hooks";
 import { CustomerLayout } from "@/layouts";
-import { Button, Card, Badge, EmptyState } from "@/components";
+import { Button, Card, Badge, EmptyState, Modal } from "@/components";
 import { ORDER_STATUS } from "@/constants";
 
 const FILTERS = [
@@ -36,22 +32,12 @@ const isActiveOrder = (status) => {
   return status !== ORDER_STATUS.DELIVERED && status !== ORDER_STATUS.CANCELLED;
 };
 
-const OrderCard = ({ order }) => {
+const OrderCard = ({ order, onReorder }) => {
   const navigate = useNavigate();
-  const { addItem } = useCartStore();
-  const { addToast } = useAppStore();
 
   const handleReorder = (event) => {
     event.stopPropagation();
-    order.items.forEach((item) => {
-      addItem(item);
-    });
-    addToast({
-      type: "success",
-      title: "Reordered",
-      message: "Items from this order were added to your cart.",
-    });
-    navigate("/cart");
+    onReorder(order);
   };
 
   return (
@@ -144,9 +130,43 @@ const OrderCard = ({ order }) => {
 };
 
 const CustomerOrdersPage = () => {
+  const navigate = useNavigate();
   const { user } = useAuthStore();
   const { getOrdersByCustomer } = useOrderStore();
+  const { addToast } = useAppStore();
+  const {
+    addOrderItems,
+    pendingReplacement,
+    confirmReplacement,
+    cancelReplacement,
+  } = useCartActions();
   const [filter, setFilter] = useState("all");
+
+  // Reorder only reports success once items are actually in the cart. It used
+  // to fire a success toast even when every line was silently rejected.
+  const handleReorder = (order) => {
+    const result = addOrderItems(order);
+
+    if (result.status === "rejected") {
+      addToast({
+        type: "warning",
+        title: "Can't reorder this",
+        message: result.reason,
+      });
+      return;
+    }
+
+    if (result.status === "conflict") return; // modal takes over
+
+    addToast({
+      type: "success",
+      title: "Added to cart",
+      message: result.unavailable?.length
+        ? `${result.added} item(s) added. Unavailable: ${result.unavailable.join(", ")}.`
+        : "Everything from this order is back in your cart.",
+    });
+    navigate("/cart");
+  };
 
   const allOrders = useMemo(() => {
     return getOrdersByCustomer(user?.id).sort(
@@ -232,7 +252,11 @@ const CustomerOrdersPage = () => {
               className="grid gap-5"
             >
               {orders.map((order) => (
-                <OrderCard key={order.id} order={order} />
+                <OrderCard
+                  key={order.id}
+                  order={order}
+                  onReorder={handleReorder}
+                />
               ))}
             </Motion.div>
           )}
@@ -246,6 +270,40 @@ const CustomerOrdersPage = () => {
           </div>
         )}
       </section>
+
+      <Modal
+        isOpen={Boolean(pendingReplacement)}
+        onClose={cancelReplacement}
+        title="Start a new cart?"
+        footer={
+          <>
+            <Button variant="ghost" onClick={cancelReplacement}>
+              Keep current cart
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                confirmReplacement();
+                navigate("/cart");
+              }}
+            >
+              Clear and reorder
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-[#6b4040] dark:text-[#c9a97a]">
+          Your cart has items from{" "}
+          <strong>another restaurant</strong>. Reordering from{" "}
+          <strong>{pendingReplacement?.restaurantName}</strong> will empty it
+          first.
+        </p>
+        {pendingReplacement?.unavailable?.length > 0 && (
+          <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">
+            No longer available: {pendingReplacement.unavailable.join(", ")}
+          </p>
+        )}
+      </Modal>
     </CustomerLayout>
   );
 };

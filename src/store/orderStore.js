@@ -3,13 +3,24 @@ import { persist } from "zustand/middleware";
 import {
   ORDER_STATUS,
   canTransition,
-  STATUS_TRANSITIONS,
+  canRoleTransition,
+  STATUS_LABELS,
 } from "@/constants/orderStatus";
+import { ROLES } from "@/constants/roles";
 import useDriverStore from "@/store/driverStore";
 import { socket } from "@/services";
 import { selectBestDriver } from "@/utils/assignment";
 
+// v3 adds vendor lifecycle fields (confirmedAt, preparingAt, readyAt,
+// prepMinutes, rejection metadata) and decouples driver assignment from the
+// status change, so older persisted orders are re-seeded.
+const ORDERS_PERSIST_VERSION = 3;
+
 const ASSIGNMENT_RETRY_INTERVAL_MS = 5000;
+// Bounded retries. The previous implementation rescheduled itself forever when
+// no driver was free, leaving a timer per unassigned order running for the
+// lifetime of the tab.
+const MAX_ASSIGNMENT_ATTEMPTS = 6;
 const DRIVER_RESPONSE_TIMEOUT_MS = 15000;
 const DEFAULT_EXPECTED_DELIVERY_MINUTES = 30;
 const CONDITIONAL_CANCELLATION_STATUSES = new Set([ORDER_STATUS.PREPARING]);
@@ -17,10 +28,30 @@ const ALLOWED_CANCELLATION_STATUSES = new Set([
   ORDER_STATUS.PENDING,
   ORDER_STATUS.CONFIRMED,
 ]);
+// A driver may take an order once the restaurant has accepted it, and until
+// somebody has collected it.
+const CLAIMABLE_STATUSES = new Set([
+  ORDER_STATUS.CONFIRMED,
+  ORDER_STATUS.PREPARING,
+  ORDER_STATUS.READY,
+]);
 const DEFAULT_PICKUP_LOCATION = {
   lat: 40.7128,
   lng: -74.006,
   name: "Restaurant HQ",
+};
+
+// Human-readable default timeline copy, so a completed order reads as a story
+// rather than a list of enum values.
+const DEFAULT_TIMELINE_NOTES = {
+  [ORDER_STATUS.PENDING]: "Order placed",
+  [ORDER_STATUS.CONFIRMED]: "Restaurant confirmed the order",
+  [ORDER_STATUS.PREPARING]: "Restaurant started preparing",
+  [ORDER_STATUS.READY]: "Order ready for pickup",
+  [ORDER_STATUS.PICKED_UP]: "Driver picked up the order",
+  [ORDER_STATUS.ON_THE_WAY]: "Driver is on the way",
+  [ORDER_STATUS.DELIVERED]: "Order delivered",
+  [ORDER_STATUS.CANCELLED]: "Order cancelled",
 };
 
 const addMinutesToIso = (isoDate, minutes) =>
@@ -99,6 +130,13 @@ const useOrderStore = create(
           status: ORDER_STATUS.PENDING,
           createdAt: now,
           updatedAt: now,
+          // Vendor lifecycle stamps
+          confirmedAt: null,
+          preparingAt: null,
+          readyAt: null,
+          pickedUpAt: null,
+          prepMinutes: null,
+          rejectedByVendor: false,
           assignedAt: null,
           expectedDeliveryTime: addMinutesToIso(now, expectedMinutes),
           actualDeliveryTime: null,
@@ -117,7 +155,8 @@ const useOrderStore = create(
             {
               status: ORDER_STATUS.PENDING,
               timestamp: now,
-              note: "Order placed",
+              note: DEFAULT_TIMELINE_NOTES[ORDER_STATUS.PENDING],
+              actorRole: ROLES.CUSTOMER,
             },
           ],
           driverId: null,
@@ -133,9 +172,12 @@ const useOrderStore = create(
 
         set({ orders: [...get().orders, order] });
 
+        // Driver hunting does NOT start here. The restaurant has to accept the
+        // order first — dispatching a driver to a kitchen that may reject the
+        // order produces wasted trips and a nonsense ETA for the customer.
         get().setAssignmentStatus(order.id, {
-          state: "searching",
-          message: "Searching for driver...",
+          state: "awaiting_vendor",
+          message: "Waiting for the restaurant to accept",
           retryCount: 0,
           score: null,
           isAutoAssigned: true,
@@ -152,21 +194,38 @@ const useOrderStore = create(
           timestamp: now,
         });
 
-        get().runSmartAssignment(order.id, { trigger: "order-created" });
+        socket.emit("vendor-order-received", {
+          orderId: order.id,
+          restaurantId: order.restaurantId,
+        });
+
         return order;
       },
 
-      // Update order status (with transition validation)
-      updateOrderStatus: (orderId, newStatus, note = "") => {
+      /**
+       * Advances an order.
+       *
+       * `options.actorRole` decides whether the caller is allowed to make this
+       * move. Authorisation lives here rather than in the UI, so hiding a
+       * button is not the only thing stopping a driver from marking food
+       * "preparing". Omitting actorRole falls back to admin-level trust and is
+       * reserved for internal/system calls.
+       */
+      updateOrderStatus: (orderId, newStatus, note = "", options = {}) => {
         const { orders } = get();
         const order = orders.find((o) => o.id === orderId);
 
         if (!order) return { success: false, error: "Order not found" };
-        if (!canTransition(order.status, newStatus)) {
-          return {
-            success: false,
-            error: `Cannot transition from ${order.status} to ${newStatus}`,
-          };
+
+        const actorRole = options.actorRole || ROLES.ADMIN;
+        const decision = canRoleTransition({
+          role: actorRole,
+          from: order.status,
+          to: newStatus,
+        });
+
+        if (!decision.allowed) {
+          return { success: false, error: decision.reason };
         }
 
         const timeline = [
@@ -174,7 +233,8 @@ const useOrderStore = create(
           {
             status: newStatus,
             timestamp: new Date().toISOString(),
-            note: note || STATUS_TRANSITIONS[newStatus]?.[0] || "",
+            note: note || DEFAULT_TIMELINE_NOTES[newStatus] || "",
+            actorRole,
           },
         ];
 
@@ -196,6 +256,11 @@ const useOrderStore = create(
           ? Number((order.total || 0) * refundRate)
           : order.partialRefundAmount;
 
+        // Stage timestamps, used for preparation-time analytics and elapsed
+        // counters on the vendor and admin screens.
+        const stampFor = (status, existing) =>
+          newStatus === status ? existing || now : existing;
+
         set({
           orders: orders.map((o) =>
             o.id === orderId
@@ -207,6 +272,10 @@ const useOrderStore = create(
                   estimatedTime,
                   onTheWayAt,
                   actualDeliveryTime,
+                  confirmedAt: stampFor(ORDER_STATUS.CONFIRMED, o.confirmedAt),
+                  preparingAt: stampFor(ORDER_STATUS.PREPARING, o.preparingAt),
+                  readyAt: stampFor(ORDER_STATUS.READY, o.readyAt),
+                  pickedUpAt: stampFor(ORDER_STATUS.PICKED_UP, o.pickedUpAt),
                   isDelayed:
                     newStatus === ORDER_STATUS.DELIVERED ||
                     newStatus === ORDER_STATUS.CANCELLED
@@ -298,20 +367,28 @@ const useOrderStore = create(
         if (!candidates.length) {
           const retryCount =
             Number(get().assignmentStatusByOrder[orderId]?.retryCount || 0) + 1;
+          const exhausted = retryCount >= MAX_ASSIGNMENT_ATTEMPTS;
 
           get().setAssignmentStatus(orderId, {
-            state: "searching",
-            message: "No drivers available, retrying...",
+            state: exhausted ? "awaiting_driver" : "searching",
+            message: exhausted
+              ? "No driver available. Waiting for one to come online."
+              : "Looking for a nearby driver…",
             retryCount,
             score: null,
             driverId: null,
             lastEvent: options.trigger || "retry",
           });
 
-          const timerId = setTimeout(() => {
-            get().runSmartAssignment(orderId, { trigger: "retry" });
-          }, ASSIGNMENT_RETRY_INTERVAL_MS);
-          retryTimers.set(orderId, timerId);
+          // Stop rescheduling once attempts are exhausted. The order parks in
+          // `awaiting_driver`, stays visible to admins, and any driver can
+          // still claim it from their Available list.
+          if (!exhausted) {
+            const timerId = setTimeout(() => {
+              get().runSmartAssignment(orderId, { trigger: "retry" });
+            }, ASSIGNMENT_RETRY_INTERVAL_MS);
+            retryTimers.set(orderId, timerId);
+          }
 
           return { success: false, error: "No drivers available" };
         }
@@ -328,7 +405,6 @@ const useOrderStore = create(
         useDriverStore.getState().assignOrderToDriver(bestDriver.id);
 
         const now = new Date().toISOString();
-        const wasPending = order.status === ORDER_STATUS.PENDING;
         const expectedMinutes =
           order.estimatedTime || DEFAULT_EXPECTED_DELIVERY_MINUTES;
 
@@ -336,22 +412,25 @@ const useOrderStore = create(
           orders: state.orders.map((o) => {
             if (o.id !== orderId) return o;
 
+            // Assignment records who will deliver; it no longer advances the
+            // order. The restaurant owns confirmed/preparing/ready, so an
+            // assignment must not silently push the order forward.
             const timeline = [
               ...o.timeline,
               {
-                status: ORDER_STATUS.CONFIRMED,
+                status: o.status,
                 timestamp: now,
-                note: `Auto assigned to ${
+                note: `Driver assigned: ${
                   bestDriver.name
                 } (score ${bestDriver.assignmentScore.toFixed(3)})`,
+                actorRole: "system",
               },
             ];
 
             return {
               ...o,
-              status: ORDER_STATUS.CONFIRMED,
               updatedAt: now,
-              timeline: wasPending ? timeline : o.timeline,
+              timeline,
               driverId: bestDriver.id,
               driver: {
                 id: bestDriver.id,
@@ -441,16 +520,18 @@ const useOrderStore = create(
                   expectedDeliveryTime:
                     o.expectedDeliveryTime ||
                     addMinutesToIso(now, expectedMinutes),
-                  status: ORDER_STATUS.CONFIRMED,
+                  // Assigning a driver never advances the order — the
+                  // restaurant still owns the kitchen-side states.
                   updatedAt: now,
                   awaitingDriverResponse: false,
                   autoAssigned: false,
                   timeline: [
                     ...o.timeline,
                     {
-                      status: ORDER_STATUS.CONFIRMED,
+                      status: o.status,
                       timestamp: now,
                       note: `Admin assigned ${driver.name}`,
+                      actorRole: ROLES.ADMIN,
                     },
                   ],
                 }
@@ -481,6 +562,240 @@ const useOrderStore = create(
       // Backward-compatible assignment API
       assignDriver: (orderId, driverId) =>
         get().assignDriverByAdmin(orderId, driverId),
+
+      /* ── Vendor (restaurant) lifecycle ──────────────────────────────────
+       * The restaurant owns pending → confirmed → preparing → ready.
+       * Each action verifies the caller owns the order's restaurant, so a
+       * vendor cannot touch another kitchen's orders even by calling the
+       * store directly.
+       * ------------------------------------------------------------------ */
+
+      // Shared ownership guard for every vendor action.
+      assertVendorOwnsOrder: (orderId, restaurantId) => {
+        const order = get().getOrderById(orderId);
+        if (!order) return { ok: false, error: "Order not found" };
+        if (!restaurantId) {
+          return { ok: false, error: "This account has no restaurant linked." };
+        }
+        if (order.restaurantId !== restaurantId) {
+          return { ok: false, error: "This order belongs to another restaurant." };
+        }
+        return { ok: true, order };
+      },
+
+      /**
+       * Accept an incoming order. This is also the point where driver hunting
+       * begins — a driver is only dispatched once the kitchen has committed.
+       */
+      vendorConfirmOrder: (orderId, options = {}) => {
+        const guard = get().assertVendorOwnsOrder(orderId, options.restaurantId);
+        if (!guard.ok) return { success: false, error: guard.error };
+
+        const prepMinutes = Number(options.prepMinutes) || null;
+        const note = prepMinutes
+          ? `Restaurant confirmed — about ${prepMinutes} min to prepare`
+          : DEFAULT_TIMELINE_NOTES[ORDER_STATUS.CONFIRMED];
+
+        const result = get().updateOrderStatus(
+          orderId,
+          ORDER_STATUS.CONFIRMED,
+          note,
+          { actorRole: ROLES.VENDOR },
+        );
+        if (!result.success) return result;
+
+        if (prepMinutes) {
+          get().updateTrackingMeta(orderId, { prepMinutes });
+        }
+
+        get().setAssignmentStatus(orderId, {
+          state: "searching",
+          message: "Looking for a nearby driver…",
+          retryCount: 0,
+          lastEvent: "vendor-confirmed",
+        });
+
+        socket.emit("vendor-order-confirmed", { orderId, prepMinutes });
+
+        // Dispatch now that the kitchen has accepted.
+        get().runSmartAssignment(orderId, { trigger: "vendor-confirmed" });
+
+        return { success: true };
+      },
+
+      vendorStartPreparing: (orderId, options = {}) => {
+        const guard = get().assertVendorOwnsOrder(orderId, options.restaurantId);
+        if (!guard.ok) return { success: false, error: guard.error };
+
+        const result = get().updateOrderStatus(
+          orderId,
+          ORDER_STATUS.PREPARING,
+          DEFAULT_TIMELINE_NOTES[ORDER_STATUS.PREPARING],
+          { actorRole: ROLES.VENDOR },
+        );
+        if (result.success) socket.emit("vendor-order-preparing", { orderId });
+        return result;
+      },
+
+      vendorMarkReady: (orderId, options = {}) => {
+        const guard = get().assertVendorOwnsOrder(orderId, options.restaurantId);
+        if (!guard.ok) return { success: false, error: guard.error };
+
+        const result = get().updateOrderStatus(
+          orderId,
+          ORDER_STATUS.READY,
+          DEFAULT_TIMELINE_NOTES[ORDER_STATUS.READY],
+          { actorRole: ROLES.VENDOR },
+        );
+
+        if (result.success) {
+          socket.emit("vendor-order-ready", {
+            orderId,
+            driverId: guard.order.driverId,
+          });
+          // No driver yet? Try again now that the food is waiting.
+          if (!guard.order.driverId) {
+            get().runSmartAssignment(orderId, { trigger: "order-ready" });
+          }
+        }
+        return result;
+      },
+
+      /**
+       * Kitchen cannot fulfil the order. Routed through the existing
+       * cancellation machinery rather than a parallel state machine, so
+       * refunds, history and analytics all behave the same way.
+       */
+      vendorRejectOrder: (orderId, options = {}) => {
+        const guard = get().assertVendorOwnsOrder(orderId, options.restaurantId);
+        if (!guard.ok) return { success: false, error: guard.error };
+
+        const reason = options.reason || "Restaurant could not fulfil the order";
+        const result = get().requestOrderCancellation(orderId, {
+          actorRole: ROLES.VENDOR,
+          actorId: options.actorId || null,
+          reason,
+          isVendorRejection: true,
+        });
+
+        if (result.success) {
+          get().updateTrackingMeta(orderId, { rejectedByVendor: true });
+          socket.emit("vendor-order-rejected", { orderId, reason });
+        }
+        return result;
+      },
+
+      /** Orders belonging to one restaurant, newest first. */
+      getOrdersByRestaurant: (restaurantId) =>
+        restaurantId
+          ? get()
+              .orders.filter((o) => o.restaurantId === restaurantId)
+              .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+          : [],
+
+      // A driver picking up an unclaimed order from their Available list.
+      // Distinct from assignDriverByAdmin: the driver is acting for themselves,
+      // so there is no accept/reject round-trip afterwards.
+      driverClaimOrder: (orderId, driverId) => {
+        const order = get().getOrderById(orderId);
+        if (!order) return { success: false, error: "Order not found" };
+
+        // Re-read state at commit time so two drivers racing for the same order
+        // cannot both win — the second one sees a non-null driverId.
+        if (order.driverId) {
+          return {
+            success: false,
+            error: "Another driver already took this order.",
+          };
+        }
+        // Claimable once the restaurant has accepted and until it is picked up.
+        // A pending order has not been confirmed by the kitchen yet, so there
+        // is nothing to collect.
+        if (!CLAIMABLE_STATUSES.has(order.status)) {
+          return {
+            success: false,
+            error:
+              order.status === ORDER_STATUS.PENDING
+                ? "The restaurant hasn't accepted this order yet."
+                : "This order is no longer available.",
+          };
+        }
+
+        const driver = useDriverStore.getState().getDriverById(driverId);
+        if (!driver) return { success: false, error: "Driver profile not found" };
+        if (driver.blocked) {
+          return { success: false, error: "Your account is blocked." };
+        }
+        if (driver.status !== "online") {
+          return { success: false, error: "Go online before taking orders." };
+        }
+        if ((order.rejectedDriverIds || []).includes(driverId)) {
+          return { success: false, error: "You already declined this order." };
+        }
+
+        clearRetryTimer(orderId);
+        clearDriverResponseTimer(orderId);
+        useDriverStore.getState().assignOrderToDriver(driverId);
+
+        const now = new Date().toISOString();
+        const expectedMinutes =
+          order.estimatedTime || DEFAULT_EXPECTED_DELIVERY_MINUTES;
+
+        set((state) => ({
+          orders: state.orders.map((o) =>
+            o.id !== orderId
+              ? o
+              : {
+                  ...o,
+                  status: ORDER_STATUS.CONFIRMED,
+                  updatedAt: now,
+                  driverId: driver.id,
+                  driver: {
+                    id: driver.id,
+                    name: driver.name,
+                    phone: driver.phone,
+                    vehicleType: driver.vehicleType,
+                    rating: driver.rating,
+                  },
+                  assignedAt: now,
+                  expectedDeliveryTime:
+                    o.expectedDeliveryTime ||
+                    addMinutesToIso(now, expectedMinutes),
+                  autoAssigned: false,
+                  assignmentScore: null,
+                  awaitingDriverResponse: false,
+                  timeline: [
+                    ...o.timeline,
+                    {
+                      status: ORDER_STATUS.CONFIRMED,
+                      timestamp: now,
+                      note: `${driver.name} claimed this delivery`,
+                    },
+                  ],
+                },
+          ),
+        }));
+
+        get().setAssignmentStatus(orderId, {
+          state: "accepted",
+          message: `Claimed by ${driver.name}`,
+          driverId: driver.id,
+          score: null,
+          isAutoAssigned: false,
+          lastEvent: "driver-claimed",
+        });
+
+        socket.emit("driver-assigned", {
+          orderId,
+          driverId: driver.id,
+          driverName: driver.name,
+          autoAssigned: false,
+          claimed: true,
+        });
+
+        useDriverStore.getState().syncActiveOrderCounts(get().orders);
+        return { success: true, driver };
+      },
 
       driverAcceptOrder: (orderId, driverId) => {
         const order = get().getOrderById(orderId);
@@ -663,13 +978,26 @@ const useOrderStore = create(
         }
 
         const isAdminOverride = Boolean(options.isAdminOverride);
-        const actorRole = options.actorRole || "customer";
+        const actorRole = options.actorRole || ROLES.CUSTOMER;
 
-        if (isAdminOverride || actorRole === "admin") {
+        if (isAdminOverride || actorRole === ROLES.ADMIN) {
           return {
             allowed: true,
             requiresWarning: false,
             message: "Admin override cancellation",
+          };
+        }
+
+        // A restaurant may decline an order it cannot cook, up to the point
+        // the food is handed over.
+        if (actorRole === ROLES.VENDOR) {
+          const rejectable = canTransition(order.status, ORDER_STATUS.CANCELLED);
+          return {
+            allowed: rejectable,
+            requiresWarning: false,
+            message: rejectable
+              ? "Restaurant rejection"
+              : "This order has already left the restaurant.",
           };
         }
 
@@ -700,7 +1028,7 @@ const useOrderStore = create(
         const order = get().getOrderById(orderId);
         if (!order) return { success: false, error: "Order not found" };
 
-        const actorRole = options.actorRole || "customer";
+        const actorRole = options.actorRole || ROLES.CUSTOMER;
         const actorId = options.actorId || null;
         const reason = options.reason || "Cancelled by user";
         const isAdminOverride = Boolean(options.isAdminOverride);
@@ -954,20 +1282,45 @@ const useOrderStore = create(
             customerId: userId,
             customerName: "Alice Johnson",
             customerAddress: "123 Main St, Springfield",
+            restaurantId: "r1",
+            restaurantName: "Flame House Grill",
             items: [
-              { id: "p1", name: "Classic Burger", price: 12.99, quantity: 2 },
-              { id: "p12", name: "Mango Smoothie", price: 5.99, quantity: 1 },
+              {
+                id: "r1-p1",
+                name: "Smoked Double Burger",
+                price: 14.99,
+                quantity: 2,
+              },
+              {
+                id: "r1-p5",
+                name: "Iced Peach Tea",
+                price: 3.99,
+                quantity: 1,
+              },
             ],
-            subtotal: 31.97,
+            subtotal: 33.97,
             deliveryFee: 0,
-            tax: 2.56,
-            total: 34.53,
+            tax: 2.72,
+            discount: 0,
+            tip: 3,
+            total: 39.69,
+            paymentMethod: "card",
+            paymentStatus: "paid",
+            transactionId: "txn_demo_001",
             status: ORDER_STATUS.DELIVERED,
             notes: "No onions please",
             createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
             updatedAt: new Date(Date.now() - 3600000 * 22).toISOString(),
-            pickupLocation: { lat: 40.7128, lng: -74.006, name: "Restaurant HQ" },
-            deliveryLocation: { lat: 40.7306, lng: -73.9352, address: "123 Main St, Springfield" },
+            pickupLocation: {
+              lat: 40.7131,
+              lng: -74.0072,
+              name: "Flame House Grill",
+            },
+            deliveryLocation: {
+              lat: 40.7206,
+              lng: -74.0012,
+              address: "123 Main St, Springfield",
+            },
             driverId: "d1",
             assignedAt: new Date(Date.now() - 3600000 * 23.8).toISOString(),
             expectedDeliveryTime: new Date(
@@ -1026,25 +1379,45 @@ const useOrderStore = create(
             customerId: userId,
             customerName: "Alice Johnson",
             customerAddress: "456 Oak Ave, Springfield",
+            restaurantId: "r3",
+            restaurantName: "Urban Slice",
             items: [
-              { id: "p2", name: "Margherita Pizza", price: 16.99, quantity: 1 },
               {
-                id: "p8",
-                name: "Chocolate Lava Cake",
-                price: 7.99,
+                id: "r3-p1",
+                name: "Truffle Mushroom Pizza",
+                price: 16.99,
+                quantity: 1,
+              },
+              {
+                id: "r3-p4",
+                name: "Tiramisu Cup",
+                price: 6.75,
                 quantity: 2,
               },
             ],
-            subtotal: 32.97,
+            subtotal: 30.49,
             deliveryFee: 0,
-            tax: 2.64,
-            total: 35.61,
+            tax: 2.44,
+            discount: 0,
+            tip: 0,
+            total: 32.93,
+            paymentMethod: "cash",
+            paymentStatus: "pending",
+            transactionId: null,
             status: ORDER_STATUS.ON_THE_WAY,
             notes: "",
             createdAt: new Date(Date.now() - 1800000).toISOString(),
             updatedAt: new Date(Date.now() - 600000).toISOString(),
-            pickupLocation: { lat: 40.7128, lng: -74.006, name: "Restaurant HQ" },
-            deliveryLocation: { lat: 40.7228, lng: -74.016, address: "456 Oak Ave, Springfield" },
+            pickupLocation: {
+              lat: 40.7156,
+              lng: -74.0018,
+              name: "Urban Slice",
+            },
+            deliveryLocation: {
+              lat: 40.7228,
+              lng: -74.016,
+              address: "456 Oak Ave, Springfield",
+            },
             driverId: "d2",
             assignedAt: new Date(Date.now() - 1500000).toISOString(),
             expectedDeliveryTime: new Date(Date.now() - 300000).toISOString(),
@@ -1103,6 +1476,21 @@ const useOrderStore = create(
     }),
     {
       name: "delivery-orders",
+      version: ORDERS_PERSIST_VERSION,
+      migrate: (persisted, version) => {
+        // v1 orders reference product ids and a single hardcoded pickup point
+        // that no longer exist. Reordering or tracking them would fail, so the
+        // demo history is cleared and re-seeded instead.
+        if (!persisted || version < ORDERS_PERSIST_VERSION) {
+          return {
+            orders: [],
+            assignmentStatusByOrder: {},
+            cancellationAttemptsByOrder: {},
+            cancellationHistory: [],
+          };
+        }
+        return persisted;
+      },
       partialize: (state) => ({
         orders: state.orders,
         assignmentStatusByOrder: state.assignmentStatusByOrder,

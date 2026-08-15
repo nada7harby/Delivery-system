@@ -10,11 +10,8 @@ import {
   faLocationCrosshairs,
   faCommentAlt,
   faPhone,
-  faWallet,
-  faTrophy,
   faMoneyBillWave,
   faMobileAlt,
-  faShoppingBag,
   faArrowRight,
   faExclamationTriangle,
   faChevronLeft,
@@ -117,33 +114,99 @@ const CheckoutPage = () => {
     notes: "",
     paymentMethod: "card",
   });
-  const [cardForm, setCardForm] = useState({ number: "", expiry: "", cvc: "" });
+  const [cardForm, setCardForm] = useState({
+    name: "",
+    number: "",
+    expiry: "",
+    cvc: "",
+  });
   const [isPlacing, setIsPlacing] = useState(false);
   const [errors, setErrors] = useState({});
+  const [orderPlaced, setOrderPlaced] = useState(false);
+
   useEffect(() => {
-    if (items.length === 0) {
-      navigate("/");
+    // Don't bounce while the order is being submitted — clearCart() empties the
+    // cart on success and this would fight the redirect to the tracking page.
+    if (items.length === 0 && !orderPlaced) {
+      navigate("/cart", { replace: true });
     }
-  }, [items.length, navigate]);
+  }, [items.length, navigate, orderPlaced]);
 
   if (items.length === 0) return null;
 
   const validateStep1 = () => {
     const e = {};
-    if (!form.address.trim()) e.address = "Delivery address is required";
-    if (!form.phone.trim()) e.phone = "Phone number is required";
+    if (!form.address.trim()) e.address = "Enter where we should deliver.";
+    else if (form.address.trim().length < 8)
+      e.address = "That address looks too short.";
+    if (!form.phone.trim()) e.phone = "We need a number for the driver.";
+    else if (form.phone.replace(/\D/g, "").length < 7)
+      e.phone = "Enter a valid phone number.";
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  // Card details are only required when paying by card — cash and wallet skip
+  // this entirely. Step 2 previously had no validation at all.
+  const validateStep2 = () => {
+    if (form.paymentMethod !== "card") {
+      setErrors({});
+      return true;
+    }
+
+    const e = {};
+    const digits = cardForm.number.replace(/\s|-/g, "");
+
+    if (!cardForm.name.trim()) e.cardName = "Enter the name on the card.";
+
+    if (!digits) e.cardNumber = "Enter your card number.";
+    else if (!/^\d{13,19}$/.test(digits))
+      e.cardNumber = "Card numbers are 13–19 digits.";
+
+    if (!cardForm.expiry.trim()) e.cardExpiry = "Enter the expiry date.";
+    else if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardForm.expiry.trim()))
+      e.cardExpiry = "Use MM/YY.";
+    else {
+      const [mm, yy] = cardForm.expiry.split("/");
+      const expiry = new Date(2000 + Number(yy), Number(mm), 0, 23, 59, 59);
+      if (expiry < new Date()) e.cardExpiry = "That card has expired.";
+    }
+
+    if (!cardForm.cvc.trim()) e.cardCvc = "Enter the CVC.";
+    else if (!/^\d{3,4}$/.test(cardForm.cvc.trim()))
+      e.cardCvc = "CVC is 3 or 4 digits.";
+
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
   const handleNext = () => {
     if (step === 1 && !validateStep1()) return;
+    if (step === 2 && !validateStep2()) return;
+    setErrors({});
     setStep((s) => Math.min(3, s + 1));
+  };
+
+  const setCardField = (key, value) => {
+    setCardForm((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => ({ ...prev, [`card${key[0].toUpperCase()}${key.slice(1)}`]: "" }));
   };
 
   const handlePlaceOrder = async () => {
     setIsPlacing(true);
-    await new Promise((r) => setTimeout(r, 1400));
+    await new Promise((r) => setTimeout(r, 1200));
+
+    // Pickup comes from the restaurant that was actually ordered from, so
+    // driver distance, ETA, live tracking and the heatmap all measure from the
+    // right place. This used to be one hardcoded coordinate for every order.
+    const pickup = restaurant?.coordinates
+      ? {
+          lat: restaurant.coordinates.lat,
+          lng: restaurant.coordinates.lng,
+          name: restaurant.name,
+          address: restaurant.address,
+        }
+      : null;
 
     const order = createOrder({
       customerId: user?.id,
@@ -152,27 +215,52 @@ const CheckoutPage = () => {
       customerAddress: form.address,
       restaurantId,
       restaurantName: restaurant?.name,
-      pickupLocation: { lat: 40.7128, lng: -74.006, name: "Restaurant HQ" },
+      zoneId: restaurant?.zoneId,
+      pickupLocation: pickup,
       deliveryLocation: {
-        lat: 40.7228 + (Math.random() - 0.5) * 0.02,
-        lng: -74.016 + (Math.random() - 0.5) * 0.02,
+        // Offset from the restaurant so the simulated route is plausible.
+        lat: (pickup?.lat ?? 40.7128) + 0.011,
+        lng: (pickup?.lng ?? -74.006) - 0.009,
         address: form.address,
       },
       notes: form.notes,
       paymentMethod: form.paymentMethod,
-      items: items.map((i) => ({ id: i.id, name: i.name, price: i.price, quantity: i.quantity, image: i.image })),
+      paymentStatus: form.paymentMethod === "cash" ? "pending" : "paid",
+      transactionId:
+        form.paymentMethod === "cash" ? null : `txn_${Date.now().toString(36)}`,
+      items: items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        price: i.price,
+        quantity: i.quantity,
+        image: i.image,
+      })),
       subtotal: getTotal(),
       deliveryFee: getDeliveryFee(),
       tax: getTax(),
+      discount: 0,
+      tip: 0,
       total: getGrandTotal(),
+      estimatedTime: restaurant?.deliveryTime,
     });
 
-    addNotification({ type: "order", title: "Order Placed!", message: `Order #${order.id} placed`, orderId: order.id });
-    addToast({ type: "success", title: "Order placed!", message: `Searching for a driver…`, duration: 5000 });
+    addNotification({
+      type: "order",
+      title: "Order placed",
+      message: `Order ${order.id} is with ${restaurant?.name || "the restaurant"}.`,
+      orderId: order.id,
+    });
+    addToast({
+      type: "success",
+      title: "Order placed",
+      message: "Finding you a driver…",
+      duration: 5000,
+    });
 
+    setOrderPlaced(true);
     clearCart();
     setIsPlacing(false);
-    navigate(`/order/${order.id}`);
+    navigate(`/order/${order.id}`, { replace: true });
   };
 
   const slideVariants = {
@@ -318,24 +406,87 @@ const CheckoutPage = () => {
                             className="space-y-3 pt-4 border-t border-[#E5D0AC]/60 dark:border-[#3d1a1a]"
                           >
                             <div>
-                              <label className="input-label">Card Number</label>
+                              <label className="input-label" htmlFor="card-name">
+                                Name on card
+                              </label>
                               <input
+                                id="card-name"
                                 type="text"
-                                placeholder="•••• •••• •••• 4242"
-                                value={cardForm.number}
-                                onChange={(e) => setCardForm({ ...cardForm, number: e.target.value })}
-                                className="input"
+                                autoComplete="cc-name"
+                                placeholder="Alice Johnson"
+                                value={cardForm.name}
+                                onChange={(e) => setCardField("name", e.target.value)}
+                                aria-invalid={Boolean(errors.cardName)}
+                                className={clsx("input", errors.cardName && "border-red-500 focus:ring-red-400")}
                               />
-                              <p className="text-xs text-[#9e7272] mt-1">Demo: any number works</p>
+                              {errors.cardName && (
+                                <p className="text-xs text-red-500 mt-1">{errors.cardName}</p>
+                              )}
+                            </div>
+                            <div>
+                              <label className="input-label" htmlFor="card-number">
+                                Card number
+                              </label>
+                              <input
+                                id="card-number"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="cc-number"
+                                maxLength={19}
+                                placeholder="4242 4242 4242 4242"
+                                value={cardForm.number}
+                                onChange={(e) => setCardField("number", e.target.value)}
+                                aria-invalid={Boolean(errors.cardNumber)}
+                                className={clsx("input", errors.cardNumber && "border-red-500 focus:ring-red-400")}
+                              />
+                              {errors.cardNumber ? (
+                                <p className="text-xs text-red-500 mt-1">{errors.cardNumber}</p>
+                              ) : (
+                                <p className="text-xs text-[#9e7272] mt-1">
+                                  Demo mode — no card is charged.
+                                </p>
+                              )}
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                               <div>
-                                <label className="input-label">Expiry</label>
-                                <input type="text" placeholder="MM/YY" className="input" />
+                                <label className="input-label" htmlFor="card-expiry">
+                                  Expiry
+                                </label>
+                                <input
+                                  id="card-expiry"
+                                  type="text"
+                                  inputMode="numeric"
+                                  autoComplete="cc-exp"
+                                  maxLength={5}
+                                  placeholder="MM/YY"
+                                  value={cardForm.expiry}
+                                  onChange={(e) => setCardField("expiry", e.target.value)}
+                                  aria-invalid={Boolean(errors.cardExpiry)}
+                                  className={clsx("input", errors.cardExpiry && "border-red-500 focus:ring-red-400")}
+                                />
+                                {errors.cardExpiry && (
+                                  <p className="text-xs text-red-500 mt-1">{errors.cardExpiry}</p>
+                                )}
                               </div>
                               <div>
-                                <label className="input-label">CVC</label>
-                                <input type="text" placeholder="•••" className="input" />
+                                <label className="input-label" htmlFor="card-cvc">
+                                  CVC
+                                </label>
+                                <input
+                                  id="card-cvc"
+                                  type="text"
+                                  inputMode="numeric"
+                                  autoComplete="cc-csc"
+                                  maxLength={4}
+                                  placeholder="123"
+                                  value={cardForm.cvc}
+                                  onChange={(e) => setCardField("cvc", e.target.value)}
+                                  aria-invalid={Boolean(errors.cardCvc)}
+                                  className={clsx("input", errors.cardCvc && "border-red-500 focus:ring-red-400")}
+                                />
+                                {errors.cardCvc && (
+                                  <p className="text-xs text-red-500 mt-1">{errors.cardCvc}</p>
+                                )}
                               </div>
                             </div>
                           </Motion.div>

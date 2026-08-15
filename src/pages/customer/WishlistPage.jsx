@@ -2,9 +2,10 @@ import { Link } from "react-router-dom";
 import { motion as Motion } from "framer-motion";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHeart, faShoppingCart, faTrash } from "@/utils/icons";
-import { useWishlistStore, useCartStore, useAppStore } from "@/store";
+import { useWishlistStore, useAppStore } from "@/store";
+import { useCartActions } from "@/hooks";
 import { CustomerLayout } from "@/layouts";
-import { Button, Card, EmptyState } from "@/components";
+import { Button, Card, EmptyState, Modal } from "@/components";
 
 const WishlistItem = ({ item, onRemove, onAddToCart }) => {
   return (
@@ -73,16 +74,29 @@ const WishlistItem = ({ item, onRemove, onAddToCart }) => {
 
 const WishlistPage = () => {
   const { items, toggleWishlist, clearWishlist } = useWishlistStore();
-  const { addItem } = useCartStore();
   const { addToast } = useAppStore();
+  const {
+    addProduct,
+    pendingReplacement,
+    confirmReplacement,
+    cancelReplacement,
+  } = useCartActions();
 
   const handleAddToCart = (product) => {
-    addItem(product);
-    addToast({
-      type: "success",
-      title: "Added to cart",
-      message: `${product.name} is now in your cart.`,
-    });
+    const result = addProduct(product);
+    if (result.status === "added") {
+      addToast({
+        type: "success",
+        title: "Added to cart",
+        message: `${product.name} is now in your cart.`,
+      });
+    } else if (result.status === "rejected") {
+      addToast({
+        type: "warning",
+        title: "Can't add this",
+        message: result.reason,
+      });
+    }
   };
 
   const handleRemove = (product) => {
@@ -156,6 +170,27 @@ const WishlistPage = () => {
           )}
         </div>
       </section>
+
+      <Modal
+        isOpen={Boolean(pendingReplacement)}
+        onClose={cancelReplacement}
+        title="Start a new cart?"
+        footer={
+          <>
+            <Button variant="ghost" onClick={cancelReplacement}>
+              Keep current cart
+            </Button>
+            <Button variant="danger" onClick={confirmReplacement}>
+              Clear and add
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-[#6b4040] dark:text-[#c9a97a]">
+          Your cart has items from another restaurant. Adding this will empty it
+          first.
+        </p>
+      </Modal>
     </CustomerLayout>
   );
 };

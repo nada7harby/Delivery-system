@@ -1,66 +1,69 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, lazy, Suspense } from "react";
 
 import { useAuthStore, useAppStore, useTrackingStore } from "@/store";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faMotorcycle } from "@/utils/icons";
 import ProtectedRoute from "./ProtectedRoute";
-import { ToastContainer } from "@/components";
+import { ToastContainer, ErrorBoundary, PageLoader } from "@/components";
 import { socket } from "@/services";
+import NotFoundPage from "@/pages/NotFoundPage";
 
-// Auth pages
-import LoginPage from "@/pages/LoginPage";
-import RegisterPage from "@/pages/RegisterPage";
+// Every route-level page is lazy so a customer never downloads the admin and
+// driver bundles up front. Shared components stay eagerly imported.
 
-// Customer pages
-import RestaurantsPage from "@/pages/customer/RestaurantsPage";
-import RestaurantDetailsPage from "@/pages/customer/RestaurantDetailsPage";
-import MenuPage from "@/pages/customer/MenuPage";
-import CartPage from "@/pages/customer/CartPage";
-import CheckoutPage from "@/pages/customer/CheckoutPage";
-import OrderTrackingPage from "@/pages/customer/OrderTrackingPage";
-import CustomerOrdersPage from "@/pages/customer/CustomerOrdersPage";
-import WishlistPage from "@/pages/customer/WishlistPage";
-import ProfilePage from "@/pages/customer/ProfilePage";
+// Auth
+const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
 
-// Driver pages
-import DriverDashboard from "@/pages/driver/DriverDashboard";
-import DriverOrdersPage from "@/pages/driver/DriverOrdersPage";
-import DriverOrderDetailPage from "@/pages/driver/DriverOrderDetailPage";
-import DriverEarningsPage from "@/pages/driver/DriverEarningsPage";
+// Customer
+const RestaurantsPage = lazy(() => import("@/pages/customer/RestaurantsPage"));
+const RestaurantDetailsPage = lazy(() =>
+  import("@/pages/customer/RestaurantDetailsPage"),
+);
+const MenuPage = lazy(() => import("@/pages/customer/MenuPage"));
+const CartPage = lazy(() => import("@/pages/customer/CartPage"));
+const CheckoutPage = lazy(() => import("@/pages/customer/CheckoutPage"));
+const OrderTrackingPage = lazy(() =>
+  import("@/pages/customer/OrderTrackingPage"),
+);
+const CustomerOrdersPage = lazy(() =>
+  import("@/pages/customer/CustomerOrdersPage"),
+);
+const WishlistPage = lazy(() => import("@/pages/customer/WishlistPage"));
+const ProfilePage = lazy(() => import("@/pages/customer/ProfilePage"));
 
-// Admin pages
-import AdminDashboard from "@/pages/admin/AdminDashboard";
-import AdminOrdersPage from "@/pages/admin/AdminOrdersPage";
-import AdminOrderDetailPage from "@/pages/admin/AdminOrderDetailPage";
-import AdminDriversPage from "@/pages/admin/AdminDriversPage";
-import AdminCustomersPage from "@/pages/admin/AdminCustomersPage";
-import AdminLiveTrackingPage from "@/pages/admin/AdminLiveTrackingPage";
-import AdminHeatmapPage from "@/pages/admin/AdminHeatmapPage";
-import AdminRestaurantsPage from "@/pages/admin/AdminRestaurantsPage";
-import AdminRestaurantFormPage from "@/pages/admin/AdminRestaurantFormPage";
-import AdminRestaurantMenuPage from "@/pages/admin/AdminRestaurantMenuPage";
+// Driver
+const DriverDashboard = lazy(() => import("@/pages/driver/DriverDashboard"));
+const DriverOrdersPage = lazy(() => import("@/pages/driver/DriverOrdersPage"));
+const DriverOrderDetailPage = lazy(() =>
+  import("@/pages/driver/DriverOrderDetailPage"),
+);
+const DriverEarningsPage = lazy(() =>
+  import("@/pages/driver/DriverEarningsPage"),
+);
 
-// 404
-const NotFoundPage = () => {
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#f8f8f8] dark:bg-[#0f0505]">
-      <div className="text-8xl mb-4 animate-bounce text-primary/20">
-        <FontAwesomeIcon icon={faMotorcycle} />
-      </div>
-      <h1 className="font-display text-4xl font-black text-gradient mb-2">404</h1>
-      <p className="text-[#6b4040] dark:text-[#c9a97a] mb-6">
-        This page doesn't exist!
-      </p>
-      <a
-        href="/"
-        className="btn-primary text-sm px-5 py-2.5 rounded-xl font-semibold text-white bg-primary hover:bg-primary-light"
-      >
-        Go Home
-      </a>
-    </div>
-  );
-};
+// Admin
+const AdminDashboard = lazy(() => import("@/pages/admin/AdminDashboard"));
+const AdminOrdersPage = lazy(() => import("@/pages/admin/AdminOrdersPage"));
+const AdminOrderDetailPage = lazy(() =>
+  import("@/pages/admin/AdminOrderDetailPage"),
+);
+const AdminDriversPage = lazy(() => import("@/pages/admin/AdminDriversPage"));
+const AdminCustomersPage = lazy(() =>
+  import("@/pages/admin/AdminCustomersPage"),
+);
+const AdminLiveTrackingPage = lazy(() =>
+  import("@/pages/admin/AdminLiveTrackingPage"),
+);
+const AdminHeatmapPage = lazy(() => import("@/pages/admin/AdminHeatmapPage"));
+const AdminRestaurantsPage = lazy(() =>
+  import("@/pages/admin/AdminRestaurantsPage"),
+);
+const AdminRestaurantFormPage = lazy(() =>
+  import("@/pages/admin/AdminRestaurantFormPage"),
+);
+const AdminRestaurantMenuPage = lazy(() =>
+  import("@/pages/admin/AdminRestaurantMenuPage"),
+);
 
 const AppRouter = () => {
   const { isAuthenticated, user } = useAuthStore();
@@ -137,6 +140,8 @@ const AppRouter = () => {
   return (
     <BrowserRouter>
       <ToastContainer />
+      <ErrorBoundary>
+        <Suspense fallback={<PageLoader />}>
       <Routes>
         {/* Auth routes */}
         <Route
@@ -366,6 +371,8 @@ const AppRouter = () => {
         {/* Catch all */}
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </BrowserRouter>
   );
 };

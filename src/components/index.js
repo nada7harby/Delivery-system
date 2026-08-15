@@ -1,3 +1,4 @@
+export { default as ErrorBoundary } from "./ErrorBoundary";
 export { default as Button } from "./Button";
 export { default as Input } from "./Input";
 export { default as Card, CardHeader, CardTitle } from "./Card";

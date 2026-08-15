@@ -5,18 +5,32 @@ import { RESTAURANTS, MARKETPLACE_PRODUCTS } from "@/constants/marketplaceData";
 const createRestaurantId = () => `r${Date.now().toString(36)}`;
 const createMenuItemId = () => `m${Date.now().toString(36)}`;
 
+// Bump when the restaurant/product shape changes so stale persisted catalogues
+// (e.g. restaurants without coordinates) are re-seeded rather than kept.
+const MARKETPLACE_PERSIST_VERSION = 2;
+
+// Fallback pickup point, only used if a restaurant somehow has no coordinates.
+const FALLBACK_COORDINATES = { lat: 40.7128, lng: -74.006 };
+
 const normalizeRestaurant = (restaurant) => ({
   ...restaurant,
   isActive: restaurant.isActive ?? restaurant.isOpen ?? true,
   isOpen: restaurant.isOpen ?? restaurant.isActive ?? true,
   createdAt: restaurant.createdAt || new Date().toISOString(),
   location: restaurant.location || "City Center",
+  coordinates: restaurant.coordinates || FALLBACK_COORDINATES,
+  deliveryFee: restaurant.deliveryFee ?? null,
+  minOrder: restaurant.minOrder ?? 0,
+  reviewsCount: restaurant.reviewsCount ?? 0,
   tags: restaurant.tags || [],
 });
 
 const normalizeMenuItem = (item) => ({
   ...item,
   isAvailable: item.isAvailable ?? true,
+  sizes: item.sizes || [],
+  addons: item.addons || [],
+  tags: item.tags || [],
 });
 
 const useMarketplaceStore = create(
@@ -61,6 +75,20 @@ const useMarketplaceStore = create(
         get().restaurants.find(
           (restaurant) => restaurant.id === restaurantId,
         ) || null,
+
+      // Resolves the restaurant a vendor account owns. Matches strictly on the
+      // explicit restaurantId link — never on name, email or "first restaurant",
+      // so a vendor can never be handed somebody else's kitchen.
+      getRestaurantByVendorUser: (user) => {
+        if (!user?.restaurantId) return null;
+        return (
+          get().restaurants.find((r) => r.id === user.restaurantId) || null
+        );
+      },
+
+      // True when this vendor account owns the given restaurant.
+      isVendorOwner: (user, restaurantId) =>
+        Boolean(user?.restaurantId) && user.restaurantId === restaurantId,
 
       getProductsByRestaurant: (restaurantId) =>
         get().products.filter(
@@ -244,6 +272,19 @@ const useMarketplaceStore = create(
     }),
     {
       name: "delivery-marketplace",
+      version: MARKETPLACE_PERSIST_VERSION,
+      migrate: (persisted, version) => {
+        if (!persisted || version < MARKETPLACE_PERSIST_VERSION) {
+          return {
+            restaurants: RESTAURANTS.map(normalizeRestaurant),
+            products: MARKETPLACE_PRODUCTS.map(normalizeMenuItem),
+            selectedRestaurantId: null,
+            favoriteRestaurantIds: persisted?.favoriteRestaurantIds || [],
+            recentlyViewedRestaurantIds: [],
+          };
+        }
+        return persisted;
+      },
       partialize: (state) => ({
         restaurants: state.restaurants,
         products: state.products,

@@ -19,7 +19,6 @@ import {
   faSparkles,
   faChartLine,
   faStore,
-  faCircle,
   faExclamationTriangle,
 } from "@/utils/icons";
 import { DashboardLayout } from "@/layouts";

@@ -47,7 +47,7 @@ const PreferenceRow = ({ icon, title, subtitle, enabled = false }) => {
 };
 
 const ProfilePage = () => {
-  const { user } = useAuthStore();
+  const { user, updateProfile } = useAuthStore();
   const { addToast } = useAppStore();
 
   const [form, setForm] = useState({
@@ -56,7 +56,7 @@ const ProfilePage = () => {
     phone: user?.phone || "",
     address: user?.address || "",
   });
-
+  const [errors, setErrors] = useState({});
   const [isSaving, setIsSaving] = useState(false);
 
   const profileInitials = !user?.name
@@ -68,17 +68,41 @@ const ProfilePage = () => {
         .join("")
         .toUpperCase();
 
+  // Writes through to authStore so the change survives a reload. This used to
+  // show a success toast without saving anything.
   const handleSave = async () => {
-    setIsSaving(true);
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    const nextErrors = {};
+    if (!form.name.trim()) nextErrors.name = "Enter your name.";
+    if (form.phone && form.phone.replace(/\D/g, "").length < 7)
+      nextErrors.phone = "Enter a valid phone number.";
 
-    addToast({
-      type: "success",
-      title: "Profile updated",
-      message: "Your account changes were saved successfully.",
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setIsSaving(true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const result = updateProfile({
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      address: form.address.trim(),
     });
 
     setIsSaving(false);
+
+    addToast(
+      result.success
+        ? {
+            type: "success",
+            title: "Profile saved",
+            message: "Your details are up to date.",
+          }
+        : {
+            type: "error",
+            title: "Couldn't save",
+            message: result.error,
+          },
+    );
   };
 
   return (
@@ -128,9 +152,11 @@ const ProfilePage = () => {
                 <Input
                   label="Full Name"
                   value={form.name}
-                  onChange={(event) =>
-                    setForm({ ...form, name: event.target.value })
-                  }
+                  error={errors.name}
+                  onChange={(event) => {
+                    setForm({ ...form, name: event.target.value });
+                    setErrors({ ...errors, name: "" });
+                  }}
                   icon={<FontAwesomeIcon icon={faUser} className="text-xs" />}
                 />
 
@@ -147,9 +173,11 @@ const ProfilePage = () => {
                   label="Phone Number"
                   type="tel"
                   value={form.phone}
-                  onChange={(event) =>
-                    setForm({ ...form, phone: event.target.value })
-                  }
+                  error={errors.phone}
+                  onChange={(event) => {
+                    setForm({ ...form, phone: event.target.value });
+                    setErrors({ ...errors, phone: "" });
+                  }}
                   icon={<FontAwesomeIcon icon={faPhone} className="text-xs" />}
                 />
 

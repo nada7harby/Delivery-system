@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore, useAppStore } from "@/store";
+import { logoUrl } from "@/assets/brand";
+import { getRoleHome, DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/constants";
 import Button from "@/components/Button";
 import Input from "@/components/Input";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -12,7 +14,6 @@ import {
   faUserTie,
   faExclamationTriangle,
 } from "@/utils/icons";
-import clsx from "clsx";
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -20,6 +21,9 @@ const LoginPage = () => {
   const { addToast } = useAppStore();
 
   const [form, setForm] = useState({ email: "", password: "" });
+
+  const goToRoleHome = (user) =>
+    navigate(getRoleHome(user.role), { replace: true });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -29,30 +33,24 @@ const LoginPage = () => {
     if (result.success) {
       addToast({
         type: "success",
-        title: "Welcome back!",
-        message: `Logged in as ${result.user.name}`,
+        title: "Welcome back",
+        message: `Signed in as ${result.user.name}.`,
       });
-      const role = result.user.role;
-      if (role === "admin") navigate("/admin");
-      else if (role === "driver") navigate("/driver");
-      else navigate("/");
+      goToRoleHome(result.user);
     }
   };
 
   const handleDemoLogin = async (email) => {
-    setForm({ email, password: "demo123" });
+    setForm({ email, password: DEMO_PASSWORD });
     clearError();
-    const result = await login(email, "demo123");
+    const result = await login(email, DEMO_PASSWORD);
     if (result.success) {
       addToast({
         type: "success",
-        title: "Demo Login",
-        message: `Logged in as ${result.user.role}`,
+        title: "Demo account",
+        message: `Signed in as ${result.user.role}.`,
       });
-      const role = result.user.role;
-      if (role === "admin") navigate("/admin");
-      else if (role === "driver") navigate("/driver");
-      else navigate("/");
+      goToRoleHome(result.user);
     }
   };
 
@@ -68,7 +66,7 @@ const LoginPage = () => {
         <div className="relative z-10">
           <Link to="/" className="flex items-center gap-3 mb-16 group">
              <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-2xl group-hover:scale-110 transition-transform">
-                <img src="/src/assets/img/logo/logo.png" alt="Logo" className="w-8 h-8 object-contain" />
+                <img src={logoUrl} alt="QuickBite" className="w-8 h-8 object-contain" />
              </div>
              <span className="font-display font-black text-2xl text-white tracking-tight">QuickBite</span>
           </Link>
@@ -105,7 +103,7 @@ const LoginPage = () => {
           <div className="lg:hidden flex justify-center mb-10">
              <Link to="/" className="flex flex-col items-center gap-2">
                 <div className="w-16 h-16 bg-white dark:bg-gray-900 rounded-[2rem] flex items-center justify-center shadow-xl border border-gray-100 dark:border-gray-800">
-                    <img src="/src/assets/img/logo/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
+                    <img src={logoUrl} alt="QuickBite" className="w-10 h-10 object-contain" />
                 </div>
                 <span className="font-display font-black text-2xl text-gradient">QuickBite</span>
              </Link>
@@ -176,30 +174,37 @@ const LoginPage = () => {
               </div>
             </div>
 
-            {/* Quick Demo Login Grid */}
+            {/* Demo accounts — kept visibly separate from real sign-in. */}
             <div className="grid grid-cols-3 gap-3">
-              {[
-                { role: "Customer", email: "customer@demo.com", icon: faUser, color: "hover:border-blue-500" },
-                { role: "Driver", email: "driver@demo.com", icon: faMotorcycle, color: "hover:border-emerald-500" },
-                { role: "Admin", email: "admin@demo.com", icon: faUserTie, color: "hover:border-amber-500" },
-              ].map((demo) => (
-                <button
-                  key={demo.role}
-                  title={`Login as ${demo.role}`}
-                  onClick={() => handleDemoLogin(demo.email)}
-                  disabled={isLoading}
-                  className={clsx(
-                    "flex flex-col items-center gap-2 p-3 rounded-2xl border-2 border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-xl transition-all group",
-                    demo.color
-                  )}
-                >
-                  <span className="text-xl group-hover:scale-110 transition-transform"><FontAwesomeIcon icon={demo.icon} /></span>
-                  <span className="text-[10px] font-black text-[#1a0a0a] dark:text-[#f8f8f8] uppercase">
-                    {demo.role}
-                  </span>
-                </button>
-              ))}
+              {DEMO_ACCOUNTS.map((demo) => {
+                const icon =
+                  demo.role === "admin"
+                    ? faUserTie
+                    : demo.role === "driver"
+                    ? faMotorcycle
+                    : faUser;
+                return (
+                  <button
+                    key={demo.role}
+                    type="button"
+                    aria-label={`Sign in with the ${demo.label} demo account`}
+                    onClick={() => handleDemoLogin(demo.email)}
+                    disabled={isLoading}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl border-2 border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-primary/50 hover:shadow-lg transition-all group disabled:opacity-50"
+                  >
+                    <span className="text-xl group-hover:scale-110 transition-transform">
+                      <FontAwesomeIcon icon={icon} />
+                    </span>
+                    <span className="text-[10px] font-black text-[#1a0a0a] dark:text-[#f8f8f8] uppercase">
+                      {demo.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+            <p className="mt-3 text-center text-[11px] text-[#9e7272]">
+              Demo credentials for this frontend build only.
+            </p>
           </div>
 
           <p className="mt-10 text-center text-sm font-medium text-[#6b4040] dark:text-[#c9a97a]">

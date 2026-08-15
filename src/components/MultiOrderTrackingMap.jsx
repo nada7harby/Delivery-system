@@ -4,7 +4,6 @@ import {
   faCar,
   faMotorcycle,
   faHome,
-  faBuilding,
 } from "@/utils/icons";
 import clsx from "clsx";
 

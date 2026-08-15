@@ -1,4 +1,5 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
+import { logoUrl } from "@/assets/brand";
 import {
   useAuthStore,
   useCartStore,
@@ -70,7 +71,7 @@ const CustomerNav = () => {
             className="w-10 h-10 bg-white dark:bg-[#1e313c] rounded-2xl flex items-center justify-center shadow-md transition-shadow overflow-hidden"
           >
             <img
-              src="/src/assets/img/logo/logo.png"
+              src={logoUrl}
               alt="Logo"
               className="w-6 h-6 object-contain"
             />

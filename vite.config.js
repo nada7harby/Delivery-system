@@ -13,4 +13,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  test: {
+    environment: "jsdom",
+    globals: true,
+    include: ["src/**/*.test.{js,jsx}"],
+    // Stores persist to localStorage; jsdom gives each file a clean one.
+    restoreMocks: true,
+  },
 });

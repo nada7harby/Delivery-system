@@ -2,6 +2,10 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { MOCK_DRIVERS } from "@/constants/mockData";
 
+// Bump when the driver record shape changes so stale localStorage data is
+// re-seeded instead of silently breaking lookups.
+const DRIVERS_PERSIST_VERSION = 2;
+
 const normalizeDriver = (driver) => {
   const isLegacyAvailable = driver.status === "available";
   const isLegacyBusy = driver.status === "busy";
@@ -192,19 +196,12 @@ const useDriverStore = create(
 
       getDriverById: (id) => get().drivers.find((d) => d.id === id),
 
+      // Resolves the driver record that belongs to a signed-in user account.
+      // Matches on userId only — the previous name/first-online fallbacks could
+      // hand a driver somebody else's profile, orders and earnings.
       getDriverByUser: (user) => {
-        if (!user) return null;
-        const drivers = get().drivers;
-
-        return (
-          drivers.find((d) => d.userId === user.id) ||
-          drivers.find((d) => d.id === user.id) ||
-          drivers.find((d) => d.name === user.name) ||
-          (user.role === "driver"
-            ? drivers.find((d) => d.status === "online")
-            : null) ||
-          null
-        );
+        if (!user?.id) return null;
+        return get().drivers.find((d) => d.userId === user.id) || null;
       },
 
       getAvailableDrivers: () =>
@@ -235,6 +232,32 @@ const useDriverStore = create(
     }),
     {
       name: "delivery-drivers",
+      version: DRIVERS_PERSIST_VERSION,
+      migrate: (persisted, version) => {
+        // v1 records predate the userId link to a user account. Without it
+        // getDriverByUser can never resolve, so re-seed from the fixtures and
+        // keep only the live positional data we can safely carry over.
+        if (!persisted?.drivers || version < DRIVERS_PERSIST_VERSION) {
+          const previous = new Map(
+            (persisted?.drivers || []).map((d) => [d.id, d]),
+          );
+          return {
+            drivers: MOCK_DRIVERS.map(normalizeDriver).map((driver) => {
+              const old = previous.get(driver.id);
+              return old
+                ? {
+                    ...driver,
+                    status: old.status ?? driver.status,
+                    availability: old.availability ?? driver.availability,
+                    blocked: old.blocked ?? driver.blocked,
+                    currentLocation: old.currentLocation ?? driver.currentLocation,
+                  }
+                : driver;
+            }),
+          };
+        }
+        return persisted;
+      },
       partialize: (state) => ({ drivers: state.drivers }),
     },
   ),

@@ -8,7 +8,6 @@ import {
   faFire,
   faSearch,
   faStar,
-  faChartLine,
   faTimes,
   faSortAlphaDown,
   faUtensils,

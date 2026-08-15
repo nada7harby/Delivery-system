@@ -11,6 +11,7 @@ import { DashboardLayout } from "@/layouts";
 import { Card, Badge, Button } from "@/components";
 import { ORDER_STATUS } from "@/constants";
 import { socket } from "@/services";
+import { summarizeEarnings, calculateOrderEarning } from "@/utils/earnings";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faSyncAlt,
@@ -103,10 +104,7 @@ const DriverDashboard = () => {
     return isDelivered && isToday;
   });
 
-  const dailyEarnings = completedToday.reduce(
-    (sum, o) => sum + o.total * 0.15,
-    0,
-  ); // 15% commission mock
+  const dailyEarnings = summarizeEarnings(completedToday).total;
 
   const delayedMyOrders = activeOrders.filter((order) =>
     delayedOrderIds.includes(order.id),
@@ -408,7 +406,7 @@ const DriverDashboard = () => {
                           Estimated Pay
                         </span>
                         <span className="font-black text-emerald-600 text-lg">
-                          ${(order.total * 0.15).toFixed(2)}
+                          ${calculateOrderEarning(order).total.toFixed(2)}
                         </span>
                       </div>
                       <Button variant="primary" size="sm" className="px-6">

@@ -35,13 +35,9 @@ import {
 } from "@/utils/icons";
 import clsx from "clsx";
 
+// Unassigned orders are claimed, not "accepted" — see handleClaim below.
+// Everything from CONFIRMED onward is a state the assigned driver owns.
 const NEXT_STATUS_ACTIONS = {
-  [ORDER_STATUS.PENDING]: {
-    label: "Accept Order",
-    icon: faCheck,
-    status: ORDER_STATUS.CONFIRMED,
-    variant: "success",
-  },
   [ORDER_STATUS.CONFIRMED]: {
     label: "Start Preparing",
     icon: faUtensils,
@@ -82,6 +78,7 @@ const DriverOrderDetailPage = () => {
     updateOrderStatus,
     driverAcceptOrder,
     driverRejectOrder,
+    driverClaimOrder,
   } = useOrderStore();
   const { user } = useAuthStore();
   const { getDriverByUser } = useDriverStore();
@@ -105,11 +102,15 @@ const DriverOrderDetailPage = () => {
   const order = getOrderById(id);
   const loggedDriver = getDriverByUser(user);
 
+  // Depend on id + status only. Depending on the whole order object restarted
+  // the tracking interval on every location tick.
+  const orderId = order?.id;
+  const orderStatus = order?.status;
   useEffect(() => {
-    if (order?.status === ORDER_STATUS.ON_THE_WAY && !isTracking) {
-      startTracking(order.id, order.customerAddress);
+    if (orderStatus === ORDER_STATUS.ON_THE_WAY && orderId) {
+      startTracking(orderId);
     }
-  }, [order?.status]);
+  }, [orderId, orderStatus, startTracking]);
 
   if (!order) {
     return (
@@ -133,9 +134,41 @@ const DriverOrderDetailPage = () => {
 
   const nextAction = NEXT_STATUS_ACTIONS[order.status];
   const isMyOrder =
-    order.driverId === loggedDriver?.id ||
-    order.driver?.id === loggedDriver?.id;
+    Boolean(loggedDriver?.id) &&
+    (order.driverId === loggedDriver.id || order.driver?.id === loggedDriver.id);
   const isAwaitingResponse = Boolean(order.awaitingDriverResponse && isMyOrder);
+  // Unassigned and still pending → any online driver may take it.
+  const isClaimable =
+    order.status === ORDER_STATUS.PENDING && !order.driverId && !isMyOrder;
+  const alreadyDeclined = (order.rejectedDriverIds || []).includes(
+    loggedDriver?.id,
+  );
+
+  const handleClaim = async () => {
+    setIsUpdating(true);
+    await new Promise((r) => setTimeout(r, 400));
+
+    const result = driverClaimOrder(order.id, loggedDriver?.id);
+    if (result.success) {
+      addNotification({
+        type: "order",
+        title: "Delivery claimed",
+        message: `You took order ${order.id}`,
+      });
+      addToast({
+        type: "success",
+        title: "Delivery claimed",
+        message: "Head to the restaurant for pickup.",
+      });
+    } else {
+      addToast({
+        type: "warning",
+        title: "Couldn't claim this order",
+        message: result.error,
+      });
+    }
+    setIsUpdating(false);
+  };
 
   const handleAccept = async () => {
     setIsUpdating(true);
@@ -407,8 +440,37 @@ const DriverOrderDetailPage = () => {
               )}
             >
               <h2 className="font-black text-[#1a0a0a] dark:text-[#f8f8f8] mb-4">
-                Update Status
+                {isClaimable ? "Available Delivery" : "Update Status"}
               </h2>
+
+              {!loggedDriver && (
+                <div className="rounded-2xl bg-amber-50 dark:bg-amber-900/20 p-4 text-sm text-amber-700 dark:text-amber-300">
+                  <p className="font-bold mb-1">No driver profile linked</p>
+                  <p className="text-xs">
+                    This account isn't connected to a driver record yet. Ask an
+                    admin to link it before taking deliveries.
+                  </p>
+                </div>
+              )}
+
+              {loggedDriver && isClaimable && (
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 p-3 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                    Unassigned delivery — first driver to take it gets it.
+                  </div>
+                  <Button
+                    variant="success"
+                    size="lg"
+                    className="w-full py-6 text-lg"
+                    onClick={handleClaim}
+                    loading={isUpdating}
+                    disabled={alreadyDeclined}
+                    icon={<FontAwesomeIcon icon={faCheck} />}
+                  >
+                    {alreadyDeclined ? "You declined this" : "Claim Delivery"}
+                  </Button>
+                </div>
+              )}
 
               {isAwaitingResponse && (
                 <div className="flex flex-col gap-3">

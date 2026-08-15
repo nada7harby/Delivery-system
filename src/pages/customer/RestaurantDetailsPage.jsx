@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { motion as Motion, AnimatePresence, useScroll, useTransform } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArrowLeft,
-  faClock,
   faHeart,
   faMapMarkerAlt,
   faShoppingBag,
@@ -15,7 +14,6 @@ import {
   faInbox,
   faSearch,
   faShoppingCart,
-  faPlus,
 } from "@/utils/icons";
 import { faHeart as faHeartRegular } from "@fortawesome/free-regular-svg-icons";
 import { useMarketplaceStore, useCartStore, useAppStore } from "@/store";

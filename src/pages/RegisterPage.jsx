@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore, useAppStore } from "@/store";
+import { logoUrl } from "@/assets/brand";
+import { getRoleHome } from "@/constants";
 import Button from "@/components/Button";
 import Input from "@/components/Input";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -11,7 +13,6 @@ import {
   faUserTie,
   faEnvelope,
   faLock,
-  faChevronDown,
 } from "@/utils/icons";
 
 const RegisterPage = () => {
@@ -24,7 +25,6 @@ const RegisterPage = () => {
     email: "",
     password: "",
     confirmPassword: "",
-    role: "customer",
   });
   const [localError, setLocalError] = useState("");
 
@@ -34,11 +34,11 @@ const RegisterPage = () => {
     setLocalError("");
 
     if (form.password !== form.confirmPassword) {
-      setLocalError("Passwords do not match");
+      setLocalError("Those passwords don't match.");
       return;
     }
     if (form.password.length < 6) {
-      setLocalError("Password must be at least 6 characters");
+      setLocalError("Use at least 6 characters for your password.");
       return;
     }
 
@@ -46,13 +46,10 @@ const RegisterPage = () => {
     if (result.success) {
       addToast({
         type: "success",
-        title: "Account created!",
-        message: "Welcome to QuickBite",
+        title: "Account created",
+        message: "Welcome to QuickBite.",
       });
-      const role = result.user.role;
-      if (role === "admin") navigate("/admin");
-      else if (role === "driver") navigate("/driver");
-      else navigate("/");
+      navigate(getRoleHome(result.user.role), { replace: true });
     }
   };
 
@@ -91,7 +88,7 @@ const RegisterPage = () => {
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-2 mb-8">
             <div className="w-10 h-10 bg-white dark:bg-gray-800 rounded-xl flex items-center justify-center overflow-hidden shadow-sm">
-              <img src="/src/assets/img/logo/logo.png" alt="Logo" className="w-7 h-7 object-contain" />
+              <img src={logoUrl} alt="QuickBite" className="w-7 h-7 object-contain" />
             </div>
             <span className="font-display font-black text-2xl text-gradient">
               QuickBite
@@ -124,21 +121,14 @@ const RegisterPage = () => {
               required
             />
 
-            {/* Role selector */}
-            <div>
-              <label className="input-label">Account Type</label>
-              <div className="relative">
-                <select
-                  className="w-full p-3 rounded-xl border border-[#E5D0AC] dark:border-[#3d1a1a] bg-transparent"
-                  value={form.role}
-                  onChange={(e) => setForm({ ...form, role: e.target.value })}
-                >
-                  <option value="customer">Customer — Order food</option>
-                  <option value="driver">Driver — Deliver orders</option>
-                  <option value="admin">Admin — Manage all</option>
-                </select>
-                <FontAwesomeIcon icon={faChevronDown} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#9e7272] pointer-events-none" />
-              </div>
+            {/* Public signup creates customer accounts only. Driver accounts
+                are provisioned by an admin; admin accounts are never self-served. */}
+            <div className="flex items-start gap-3 rounded-xl bg-[#f8f3e8] dark:bg-[#2a1010] p-3 text-xs text-[#6b4040] dark:text-[#c9a97a]">
+              <FontAwesomeIcon icon={faUser} className="mt-0.5 text-primary" />
+              <p>
+                You're creating a <strong>customer</strong> account. Driving for
+                QuickBite? Ask an admin to set you up.
+              </p>
             </div>
 
             <Input

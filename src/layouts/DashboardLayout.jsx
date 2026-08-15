@@ -1,4 +1,5 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
+import { logoUrl } from "@/assets/brand";
 import { useAuthStore, useAppStore } from "@/store";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -69,7 +70,7 @@ const DashboardLayout = ({ children, role = "driver" }) => {
         <div className="h-16 flex items-center px-4 border-b border-[#E5D0AC] dark:border-[#3d1a1a]">
           <div className="w-9 h-9 bg-gray-50 dark:bg-gray-800 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden shadow-sm">
             <img
-              src="/src/assets/img/logo/logo.png"
+              src={logoUrl}
               alt="Logo"
               className="w-6 h-6 object-contain"
             />

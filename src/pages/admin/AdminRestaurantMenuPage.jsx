@@ -13,7 +13,6 @@ import {
   faEdit,
   faPlus,
   faSearch,
-  faTag,
   faTrash,
   faUpload,
   faUtensils,
@@ -233,8 +232,6 @@ const AdminRestaurantMenuPage = () => {
     resolver: yupResolver(menuSchema),
     defaultValues: DEFAULT_FORM,
   });
-
-  const imageUrl = watch("image");
 
   const openAddModal = () => {
     setEditingItem(null);
