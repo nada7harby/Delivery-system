@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import clsx from "clsx";
 import Button from "./Button";
 
@@ -12,6 +12,7 @@ const Modal = ({
   className = "",
 }) => {
   const overlayRef = useRef(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (isOpen) {
@@ -49,6 +50,9 @@ const Modal = ({
       onClick={(e) => e.target === overlayRef.current && onClose?.()}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
         className={clsx(
           "card w-full animate-slide-up overflow-hidden",
           sizeClass,
@@ -57,14 +61,17 @@ const Modal = ({
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5D0AC] dark:border-[#3d1a1a]">
-          <h2 className="text-xl font-bold text-[#1a0a0a] dark:text-[#f8f8f8]">
+          <h2 id={titleId} className="text-xl font-bold text-[#1a0a0a] dark:text-[#f8f8f8]">
             {title}
           </h2>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close dialog"
+            title="Close"
             className="w-8 h-8 flex items-center justify-center rounded-lg text-[#6b4040] hover:bg-[#E5D0AC]/50 dark:hover:bg-[#3d1a1a]/50 transition-colors"
           >
-            ✕
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
 

@@ -4,6 +4,42 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  /* Visible keyboard focus for every interactive element that doesn't draw
+     its own ring (icon buttons, links). Mouse clicks don't trigger it. */
+  :focus-visible {
+    outline: 2px solid #a31d1d;
+    outline-offset: 2px;
+  }
+  .dark :focus-visible {
+    outline-color: #ffb37a;
+  }
+}
+
+/* Route transition progress (RootLayout). Fades in after a short beat so
+   instant navigations don't flash; the navigation itself is never delayed. */
+@keyframes route-progress-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes route-progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+.route-progress {
+  animation: route-progress-in 150ms ease-out 120ms both;
+}
+.route-progress-bar {
+  animation: route-progress-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-progress-bar {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
+
 @layer utilities {
   .text-gradient {
     background: linear-gradient(135deg, #6D2323 0%, #A31D1D 60%, #c9a97a 100%);

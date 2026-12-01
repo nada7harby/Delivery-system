@@ -2,7 +2,15 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useOrderStore } from "@/store";
 import { DashboardLayout } from "@/layouts";
-import { Card, Badge, Button, EmptyState, CustomSelect } from "@/components";
+import {
+  Card,
+  Badge,
+  Button,
+  EmptyState,
+  CustomSelect,
+  AssignmentStatus,
+} from "@/components";
+import { getAssignmentDisplay } from "@/utils/assignmentDisplay";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faClipboardList,
@@ -16,7 +24,7 @@ import { ORDER_STATUS, STATUS_LABELS } from "@/constants";
 const ALL_STATUSES = ["all", ...Object.values(ORDER_STATUS)];
 
 const AdminOrdersPage = () => {
-  const { orders } = useOrderStore();
+  const { orders, assignmentStatusByOrder } = useOrderStore();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -116,7 +124,12 @@ const AdminOrdersPage = () => {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((order) => (
+              {filtered.map((order) => {
+                const assignment = getAssignmentDisplay(
+                  order,
+                  assignmentStatusByOrder?.[order.id],
+                );
+                return (
                 <tr key={order.id}>
                   <td>
                     <span className="font-mono font-bold text-primary text-xs">
@@ -145,8 +158,14 @@ const AdminOrdersPage = () => {
                     <Badge status={order.status} />
                   </td>
                   <td>
+                    {/* Historical driver stays visible on cancelled orders. */}
                     {order.driver ? (
                       <span className="text-sm">{order.driver.name}</span>
+                    ) : assignment.terminal ? (
+                      <span className="text-sm text-[#9e7272]">
+                        <span aria-hidden="true">—</span>
+                        <span className="sr-only">No driver</span>
+                      </span>
                     ) : (
                       <span className="text-xs text-[#9e7272] italic">
                         Unassigned
@@ -154,30 +173,10 @@ const AdminOrdersPage = () => {
                     )}
                   </td>
                   <td>
-                    {order.driverId ? (
-                      <div className="flex flex-col gap-1">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-semibold w-fit ${
-                            order.autoAssigned
-                              ? "bg-emerald-100 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300"
-                              : "bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300"
-                          }`}
-                        >
-                          {order.autoAssigned
-                            ? "Auto Assigned"
-                            : "Manual Override"}
-                        </span>
-                        {typeof order.assignmentScore === "number" && (
-                          <span className="text-[11px] text-[#6b4040] dark:text-[#c9a97a]">
-                            Score: {order.assignmentScore.toFixed(3)}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-[#9e7272] italic">
-                        Searching
-                      </span>
-                    )}
+                    <AssignmentStatus
+                      display={assignment}
+                      score={order.assignmentScore}
+                    />
                   </td>
                   <td>
                     <span className="text-xs text-[#6b4040] dark:text-[#c9a97a]">
@@ -192,7 +191,8 @@ const AdminOrdersPage = () => {
                     </Link>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

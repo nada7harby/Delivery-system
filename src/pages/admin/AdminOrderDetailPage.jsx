@@ -14,7 +14,9 @@ import {
   Stepper,
   Modal,
   MapSimulation,
+  AssignmentStatus,
 } from "@/components";
+import { getAssignmentDisplay } from "@/utils/assignmentDisplay";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArrowLeft,
@@ -38,6 +40,7 @@ const AdminOrderDetailPage = () => {
     updateOrderStatus,
     assignDriverByAdmin,
     requestOrderCancellation,
+    assignmentStatusByOrder,
   } = useOrderStore();
   const { drivers } = useDriverStore();
   const { addToast } = useAppStore();
@@ -57,6 +60,7 @@ const AdminOrderDetailPage = () => {
   const [isUpdating, setIsUpdating] = useState(false);
 
   const order = getOrderById(id);
+  const assignment = getAssignmentDisplay(order, assignmentStatusByOrder?.[id]);
 
   if (!order) {
     return (
@@ -309,22 +313,21 @@ const AdminOrderDetailPage = () => {
               <h2 className="font-bold text-[#1a0a0a] dark:text-[#f8f8f8] mb-3">
                 Driver
               </h2>
-              {order.driverId && (
-                <div
-                  className={`mb-3 text-[11px] px-2.5 py-1.5 rounded-lg font-semibold w-fit ${
-                    order.autoAssigned
-                      ? "bg-emerald-100 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300"
-                      : "bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300"
-                  }`}
-                >
-                  {order.autoAssigned ? "Auto Assigned" : "Manual Override"}
-                </div>
+              {/* Same interpretation as the All Orders list. */}
+              {assignment.kind !== "none" && (
+                <AssignmentStatus display={assignment} size="md" className="mb-3" />
               )}
-              {typeof order.assignmentScore === "number" && (
+              {assignment.kind === "stopped" && (
                 <p className="text-xs text-[#6b4040] dark:text-[#c9a97a] mb-3">
-                  Assignment score: {order.assignmentScore.toFixed(3)}
+                  {assignment.detail}. Driver details are kept for the record.
                 </p>
               )}
+              {assignment.kind === "assigned" &&
+                typeof order.assignmentScore === "number" && (
+                  <p className="text-xs text-[#6b4040] dark:text-[#c9a97a] mb-3">
+                    Assignment score: {order.assignmentScore.toFixed(3)}
+                  </p>
+                )}
               {order.driver ? (
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-gradient-brand rounded-full flex items-center justify-center text-white font-bold">
@@ -339,23 +342,26 @@ const AdminOrderDetailPage = () => {
                     </p>
                   </div>
                 </div>
+              ) : assignment.terminal ? (
+                <p className="text-sm text-[#6b4040] dark:text-[#c9a97a] py-3 text-center">
+                  {assignment.detail}
+                </p>
               ) : (
                 <div className="text-center py-3">
                   <p className="text-sm text-[#6b4040] dark:text-[#c9a97a] mb-3">
-                    No driver assigned
+                    {assignment.detail}
                   </p>
                   <Button
                     variant="primary"
                     size="sm"
                     className="w-full"
                     onClick={() => setShowAssignDriver(true)}
-                    disabled={order.status === ORDER_STATUS.CANCELLED}
                   >
                     Assign Driver
                   </Button>
                 </div>
               )}
-              {order.driver && (
+              {order.driver && !assignment.terminal && (
                 <Button
                   variant="outline"
                   size="sm"

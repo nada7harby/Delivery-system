@@ -64,16 +64,28 @@ const CartSidebar = ({ items = [], restaurant, subtotal = 0, itemCount = 0, onIn
                     </div>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <button
+                        type="button"
                         onClick={() => onDecrement(item.id, item.quantity)}
+                        aria-label={
+                          item.quantity === 1
+                            ? `Remove ${item.name} from cart`
+                            : `Decrease quantity of ${item.name}`
+                        }
                         className="w-6 h-6 rounded-lg bg-white dark:bg-[#3d1a1a] flex items-center justify-center text-primary hover:bg-primary hover:text-white transition-colors text-sm font-bold"
                       >
                         <FontAwesomeIcon icon={faMinus} className="text-[10px]" />
                       </button>
-                      <span className="w-5 text-center text-xs font-black text-[#1a0a0a] dark:text-white">
+                      <span
+                        aria-live="polite"
+                        className="w-5 text-center text-xs font-black text-[#1a0a0a] dark:text-white"
+                      >
+                        <span className="sr-only">{item.name} quantity: </span>
                         {item.quantity}
                       </span>
                       <button
+                        type="button"
                         onClick={() => onIncrement(item.id, item.quantity)}
+                        aria-label={`Increase quantity of ${item.name}`}
                         className="w-6 h-6 rounded-lg bg-primary flex items-center justify-center text-white hover:bg-primary-light transition-colors"
                       >
                         <FontAwesomeIcon icon={faPlus} className="text-[10px]" />

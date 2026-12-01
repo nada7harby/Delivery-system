@@ -1,88 +1,72 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { useEffect, lazy, Suspense } from "react";
+import {
+  createBrowserRouter,
+  RouterProvider,
+  useRouteError,
+} from "react-router-dom";
+import { useEffect } from "react";
 
 import { useAuthStore, useAppStore, useTrackingStore } from "@/store";
-import ProtectedRoute from "./ProtectedRoute";
-import { ToastContainer, ErrorBoundary, PageLoader } from "@/components";
+import { ToastContainer, PageLoader } from "@/components";
+import { ErrorFallback } from "@/components/ErrorBoundary";
 import { socket } from "@/services";
-import { getRoleHome } from "@/constants";
+import { ROLES } from "@/constants";
 import NotFoundPage from "@/pages/NotFoundPage";
+import ProtectedRoute from "./ProtectedRoute";
+import GuestRoute from "./GuestRoute";
+import RootLayout from "./RootLayout";
+import { ROUTE_TABLE } from "./routeTable";
 
-// Every route-level page is lazy so a customer never downloads the admin and
-// driver bundles up front. Shared components stay eagerly imported.
+// Each page is loaded through the route's `lazy`, so a customer never
+// downloads the admin, vendor and driver bundles up front. Unlike React.lazy
+// inside <Suspense>, route-level lazy loading is tracked by the router, which
+// exposes it as navigation.state === "loading" (see useRoutePending).
+const toRoute = ({ path, load }) => ({
+  path,
+  lazy: async () => {
+    const { default: Component } = await load();
+    return { Component };
+  },
+});
 
-// Auth
-const LoginPage = lazy(() => import("@/pages/LoginPage"));
-const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
+// One pathless guard per role: the guard renders the matched page via
+// <Outlet />, so access rules live in one place instead of on every route.
+const guardedGroup = (role) => ({
+  element: <ProtectedRoute allowedRoles={[role]} />,
+  children: ROUTE_TABLE.filter((r) => r.roles?.includes(role)).map(toRoute),
+});
 
-// Customer
-const RestaurantsPage = lazy(() => import("@/pages/customer/RestaurantsPage"));
-const RestaurantDetailsPage = lazy(() =>
-  import("@/pages/customer/RestaurantDetailsPage"),
-);
-const MenuPage = lazy(() => import("@/pages/customer/MenuPage"));
-const CartPage = lazy(() => import("@/pages/customer/CartPage"));
-const CheckoutPage = lazy(() => import("@/pages/customer/CheckoutPage"));
-const OrderTrackingPage = lazy(() =>
-  import("@/pages/customer/OrderTrackingPage"),
-);
-const CustomerOrdersPage = lazy(() =>
-  import("@/pages/customer/CustomerOrdersPage"),
-);
-const WishlistPage = lazy(() => import("@/pages/customer/WishlistPage"));
-const ProfilePage = lazy(() => import("@/pages/customer/ProfilePage"));
+// Render errors and failed page-chunk loads land here. Retrying reloads the
+// page, which also picks up fresh chunk names after a redeploy.
+const RouteErrorPage = () => {
+  const error = useRouteError();
+  return (
+    <ErrorFallback error={error} onRetry={() => window.location.reload()} />
+  );
+};
 
-// Driver
-const DriverDashboard = lazy(() => import("@/pages/driver/DriverDashboard"));
-const DriverOrdersPage = lazy(() => import("@/pages/driver/DriverOrdersPage"));
-const DriverOrderDetailPage = lazy(() =>
-  import("@/pages/driver/DriverOrderDetailPage"),
-);
-const DriverEarningsPage = lazy(() =>
-  import("@/pages/driver/DriverEarningsPage"),
-);
-
-// Vendor (restaurant owner)
-const VendorDashboard = lazy(() => import("@/pages/vendor/VendorDashboard"));
-const VendorOrdersPage = lazy(() => import("@/pages/vendor/VendorOrdersPage"));
-const VendorOrderDetailPage = lazy(() =>
-  import("@/pages/vendor/VendorOrderDetailPage"),
-);
-const VendorMenuPage = lazy(() => import("@/pages/vendor/VendorMenuPage"));
-const VendorMenuFormPage = lazy(() =>
-  import("@/pages/vendor/VendorMenuFormPage"),
-);
-const VendorProfilePage = lazy(() => import("@/pages/vendor/VendorProfilePage"));
-const VendorAnalyticsPage = lazy(() =>
-  import("@/pages/vendor/VendorAnalyticsPage"),
-);
-
-// Admin
-const AdminDashboard = lazy(() => import("@/pages/admin/AdminDashboard"));
-const AdminOrdersPage = lazy(() => import("@/pages/admin/AdminOrdersPage"));
-const AdminOrderDetailPage = lazy(() =>
-  import("@/pages/admin/AdminOrderDetailPage"),
-);
-const AdminDriversPage = lazy(() => import("@/pages/admin/AdminDriversPage"));
-const AdminCustomersPage = lazy(() =>
-  import("@/pages/admin/AdminCustomersPage"),
-);
-const AdminLiveTrackingPage = lazy(() =>
-  import("@/pages/admin/AdminLiveTrackingPage"),
-);
-const AdminHeatmapPage = lazy(() => import("@/pages/admin/AdminHeatmapPage"));
-const AdminRestaurantsPage = lazy(() =>
-  import("@/pages/admin/AdminRestaurantsPage"),
-);
-const AdminRestaurantFormPage = lazy(() =>
-  import("@/pages/admin/AdminRestaurantFormPage"),
-);
-const AdminRestaurantMenuPage = lazy(() =>
-  import("@/pages/admin/AdminRestaurantMenuPage"),
-);
+const router = createBrowserRouter([
+  {
+    element: <RootLayout />,
+    errorElement: <RouteErrorPage />,
+    hydrateFallbackElement: <PageLoader />,
+    children: [
+      {
+        element: <GuestRoute />,
+        children: ROUTE_TABLE.filter((r) => r.guest).map(toRoute),
+      },
+      guardedGroup(ROLES.CUSTOMER),
+      guardedGroup(ROLES.DRIVER),
+      guardedGroup(ROLES.VENDOR),
+      guardedGroup(ROLES.ADMIN),
+      // Unknown URLs render the app's own 404 page (the host rewrites every
+      // non-asset path to index.html — see vercel.json).
+      { path: "*", element: <NotFoundPage />, handle: { notFound: true } },
+    ],
+  },
+]);
 
 const AppRouter = () => {
-  const { isAuthenticated, user } = useAuthStore();
+  const { user } = useAuthStore();
   const { isDarkMode, initDarkMode, addToast } = useAppStore();
   const {
     bindRealtimeListeners,
@@ -154,303 +138,10 @@ const AppRouter = () => {
   }, [addToast, user?.role]);
 
   return (
-    <BrowserRouter>
+    <>
       <ToastContainer />
-      <ErrorBoundary>
-        <Suspense fallback={<PageLoader />}>
-      <Routes>
-        {/* Auth routes */}
-        <Route
-          path="/login"
-          element={
-            isAuthenticated ? (
-              <Navigate to={getRoleHome(user?.role)} replace />
-            ) : (
-              <LoginPage />
-            )
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            isAuthenticated ? (
-              <Navigate to={getRoleHome(user?.role)} replace />
-            ) : (
-              <RegisterPage />
-            )
-          }
-        />
-
-        {/* Customer routes */}
-        <Route
-          path="/"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <RestaurantsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/restaurant/:id"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <RestaurantDetailsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/menu"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <MenuPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/cart"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <CartPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/checkout"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <CheckoutPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/order/:id"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <OrderTrackingPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/orders"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <CustomerOrdersPage />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Driver routes */}
-        <Route
-          path="/driver"
-          element={
-            <ProtectedRoute allowedRoles={["driver"]}>
-              <DriverDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/driver/orders"
-          element={
-            <ProtectedRoute allowedRoles={["driver"]}>
-              <DriverOrdersPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/driver/order/:id"
-          element={
-            <ProtectedRoute allowedRoles={["driver"]}>
-              <DriverOrderDetailPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/driver/earnings"
-          element={
-            <ProtectedRoute allowedRoles={["driver"]}>
-              <DriverEarningsPage />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Vendor (restaurant) routes */}
-        <Route
-          path="/vendor"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/orders"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorOrdersPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/order/:id"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorOrderDetailPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/menu"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorMenuPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/menu/create"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorMenuFormPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/menu/:id/edit"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorMenuFormPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/analytics"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorAnalyticsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/vendor/profile"
-          element={
-            <ProtectedRoute allowedRoles={["vendor"]}>
-              <VendorProfilePage />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Admin routes */}
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/orders"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminOrdersPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/order/:id"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminOrderDetailPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/drivers"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminDriversPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/customers"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminCustomersPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/restaurants"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminRestaurantsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/restaurants/create"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminRestaurantFormPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/restaurants/:id/edit"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminRestaurantFormPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/restaurants/:id/menu"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminRestaurantMenuPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/live-tracking"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminLiveTrackingPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/heatmap"
-          element={
-            <ProtectedRoute allowedRoles={["admin"]}>
-              <AdminHeatmapPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/wishlist"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <WishlistPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            <ProtectedRoute allowedRoles={["customer"]}>
-              <ProfilePage />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Catch all */}
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-        </Suspense>
-      </ErrorBoundary>
-    </BrowserRouter>
+      <RouterProvider router={router} />
+    </>
   );
 };
 

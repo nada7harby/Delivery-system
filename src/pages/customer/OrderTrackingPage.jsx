@@ -26,6 +26,7 @@ import {
 import { CustomerLayout } from "@/layouts";
 import { Badge, Button, MapSimulation, Modal, Stepper } from "@/components";
 import { ORDER_STATUS, STATUS_LABELS, STATUS_ICONS } from "@/constants";
+import { getAssignmentDisplay } from "@/utils/assignmentDisplay";
 import { socket } from "@/services";
 import clsx from "clsx";
 
@@ -157,6 +158,7 @@ const OrderTrackingPage = () => {
 
   const order = getOrderById(id);
   const assignmentStatus = getAssignmentStatus(id);
+  const assignmentDisplay = getAssignmentDisplay(order, assignmentStatus);
 
   useEffect(() => {
     if (order && order.status !== ORDER_STATUS.DELIVERED && order.status !== ORDER_STATUS.CANCELLED) {
@@ -274,9 +276,13 @@ const OrderTrackingPage = () => {
                     <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse inline-block ml-1" />
                   )}
                 </h2>
-                {!order.driver && (
+                {/* Only an active order can be looking for a driver; a
+                    cancelled or delivered one shows nothing here. */}
+                {!order.driver && !assignmentDisplay?.terminal && (
                   <span className="text-xs text-[#9e7272] animate-pulse">
-                    {assignmentStatus?.message || "Searching for driver…"}
+                    {assignmentDisplay?.kind === "awaiting_restaurant"
+                      ? "Waiting for the restaurant to confirm"
+                      : assignmentDisplay?.detail || "Looking for a driver…"}
                   </span>
                 )}
               </div>

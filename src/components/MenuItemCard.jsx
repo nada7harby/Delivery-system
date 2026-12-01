@@ -78,18 +78,30 @@ const MenuItemCard = ({ item, quantity = 0, onAdd, onDecrement, onIncrement }) =
               className="flex items-center gap-2 bg-[#f8f3e8] dark:bg-[#2a1010] rounded-xl p-1"
             >
               <Motion.button
+                type="button"
                 whileTap={{ scale: 0.85 }}
                 onClick={onDecrement}
+                aria-label={
+                  quantity === 1
+                    ? `Remove ${item.name} from cart`
+                    : `Decrease quantity of ${item.name}`
+                }
                 className="w-7 h-7 rounded-lg bg-white dark:bg-[#3d1a1a] flex items-center justify-center text-primary font-bold shadow-sm hover:bg-primary hover:text-white transition-colors"
               >
                 <FontAwesomeIcon icon={faMinus} className="text-[10px]" />
               </Motion.button>
-              <span className="w-5 text-center font-black text-[#1a0a0a] dark:text-white text-sm">
+              <span
+                aria-live="polite"
+                className="w-5 text-center font-black text-[#1a0a0a] dark:text-white text-sm"
+              >
+                <span className="sr-only">{item.name} quantity: </span>
                 {quantity}
               </span>
               <Motion.button
+                type="button"
                 whileTap={{ scale: 0.85 }}
                 onClick={onIncrement}
+                aria-label={`Increase quantity of ${item.name}`}
                 className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-white font-bold shadow-sm hover:bg-primary-light transition-colors"
               >
                 <FontAwesomeIcon icon={faPlus} className="text-[10px]" />

@@ -1,6 +1,7 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { logoUrl } from "@/assets/brand";
 import { useAuthStore, useAppStore } from "@/store";
+import { useRoutePending } from "@/hooks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faChartBar,
@@ -67,6 +68,7 @@ const DashboardLayout = ({ children, role = "driver" }) => {
     sidebarOpen,
     toggleSidebar,
   } = useAppStore();
+  const isRoutePending = useRoutePending();
 
   const nav = ROLE_NAV[role] || ROLE_NAV.driver;
 
@@ -106,7 +108,10 @@ const DashboardLayout = ({ children, role = "driver" }) => {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-hidden">
+        <nav
+          aria-label={`${ROLE_TITLE[role] || ROLE_TITLE.driver} navigation`}
+          className="flex-1 px-3 py-4 space-y-1 overflow-hidden"
+        >
           {nav.map((link) => (
             <Link
               key={link.to}
@@ -116,9 +121,14 @@ const DashboardLayout = ({ children, role = "driver" }) => {
                 isActive(link) && "active",
                 !sidebarOpen && "justify-center px-2",
               )}
+              // The label text is hidden when the sidebar is collapsed, so the
+              // link carries its name explicitly; the tooltip covers sighted
+              // mouse users in the same state.
+              aria-label={link.label}
+              aria-current={isActive(link) ? "page" : undefined}
               title={!sidebarOpen ? link.label : undefined}
             >
-              <span className="text-lg flex-shrink-0"><FontAwesomeIcon icon={link.icon} /></span>
+              <span className="text-lg flex-shrink-0" aria-hidden="true"><FontAwesomeIcon icon={link.icon} /></span>
               {sidebarOpen && <span className="truncate">{link.label}</span>}
             </Link>
           ))}
@@ -167,7 +177,11 @@ const DashboardLayout = ({ children, role = "driver" }) => {
         {/* Top bar */}
         <header className="sticky top-0 z-20 h-16 bg-white/90 dark:bg-[#430000]/90 backdrop-blur-md border-b border-[#E5D0AC] dark:border-[#3d1a1a] flex items-center justify-between px-6">
           <button
+            type="button"
             onClick={toggleSidebar}
+            aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            aria-expanded={sidebarOpen}
+            title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
             className="w-8 h-8 flex items-center justify-center rounded-lg text-[#6b4040] dark:text-[#c9a97a] hover:bg-[#E5D0AC]/50 dark:hover:bg-[#3d1a1a]/50 transition-colors"
           >
             <FontAwesomeIcon icon={sidebarOpen ? faChevronLeft : faChevronRight} />
@@ -175,7 +189,10 @@ const DashboardLayout = ({ children, role = "driver" }) => {
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={toggleDarkMode}
+              aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+              title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
               className="w-9 h-9 flex items-center justify-center rounded-lg text-[#6b4040] dark:text-[#c9a97a] hover:bg-[#E5D0AC]/50 dark:hover:bg-[#3d1a1a]/50 transition-colors"
             >
               <FontAwesomeIcon icon={isDarkMode ? faSun : faMoon} />
@@ -187,7 +204,19 @@ const DashboardLayout = ({ children, role = "driver" }) => {
         </header>
 
         {/* Content */}
-        <main className="flex-1 p-6 overflow-auto">{children}</main>
+        {/* While the next page loads, the current one stays put but is dimmed
+            and marked busy; the sidebar and top bar are untouched. */}
+        <main
+          aria-busy={isRoutePending || undefined}
+          className={clsx(
+            "flex-1 p-6 overflow-auto transition-opacity duration-150",
+            // The delay applies only on the way in, so instant navigations
+            // don't flash; restoring opacity is immediate.
+            isRoutePending && "opacity-50 delay-150 pointer-events-none",
+          )}
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

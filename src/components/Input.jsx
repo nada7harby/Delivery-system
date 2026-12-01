@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, useId } from "react";
 import clsx from "clsx";
 
 const Input = forwardRef(
@@ -16,10 +16,15 @@ const Input = forwardRef(
     },
     ref
   ) => {
+    // Associate the visible label with the field so it becomes the input's
+    // accessible name. A caller-supplied id still wins.
+    const generatedId = useId();
+    const inputId = props.id || generatedId;
+
     return (
       <div className={clsx("flex flex-col gap-1.5", containerClass)}>
         {label && (
-          <label className="input-label">
+          <label htmlFor={inputId} className="input-label">
             {label}
             {props.required && <span className="text-red-500 ml-1">*</span>}
           </label>
@@ -43,6 +48,7 @@ const Input = forwardRef(
               className
             )}
             {...props}
+            id={inputId}
           />
 
           {iconRight && (

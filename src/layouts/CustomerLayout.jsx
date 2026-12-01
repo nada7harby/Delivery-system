@@ -7,6 +7,7 @@ import {
   useTrackingStore,
   useWishlistStore,
 } from "@/store";
+import { useRoutePending } from "@/hooks";
 import { motion as Motion } from "framer-motion";
 import clsx from "clsx";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -114,8 +115,11 @@ const CustomerNav = () => {
         <div className="flex items-center gap-2">
           {/* Dark mode */}
           <Motion.button
+            type="button"
             whileTap={{ scale: 0.95 }}
             onClick={toggleDarkMode}
+            aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+            title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
             className="w-9 h-9 flex items-center justify-center rounded-xl text-[#3d5969] dark:text-[#bdd5e0] hover:bg-[#edf4f8] dark:hover:bg-[#264551] transition-colors"
           >
             {isDarkMode ? (
@@ -128,6 +132,12 @@ const CustomerNav = () => {
           {/* Cart */}
           <Link
             to="/cart"
+            aria-label={
+              cartCount > 0
+                ? `Cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`
+                : "Cart, empty"
+            }
+            title="Cart"
             className="relative w-9 h-9 flex items-center justify-center rounded-xl text-[#3d5969] dark:text-[#bdd5e0] hover:bg-[#edf4f8] dark:hover:bg-[#264551] transition-colors"
           >
             <FontAwesomeIcon icon={faShoppingCart} className="text-base" />
@@ -139,7 +149,15 @@ const CustomerNav = () => {
           </Link>
 
           {/* Notifications */}
-          <button className="relative w-9 h-9 flex items-center justify-center rounded-xl text-[#3d5969] dark:text-[#bdd5e0] hover:bg-[#edf4f8] dark:hover:bg-[#264551] transition-colors">
+          <button
+            type="button"
+            aria-label={
+              unreadCount > 0
+                ? `Notifications, ${unreadCount} unread`
+                : "Notifications"
+            }
+            title="Notifications"
+            className="relative w-9 h-9 flex items-center justify-center rounded-xl text-[#3d5969] dark:text-[#bdd5e0] hover:bg-[#edf4f8] dark:hover:bg-[#264551] transition-colors">
             <FontAwesomeIcon icon={faBell} className="text-base" />
             {unreadCount > 0 && (
               <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#ff3b30] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
@@ -152,6 +170,7 @@ const CustomerNav = () => {
           <div className="flex items-center gap-2 pl-2 border-l border-[#dce8ee] dark:border-[#2e4a55]">
             <Link
               to="/profile"
+              aria-label={user?.name ? `Your profile, ${user.name}` : "Your profile"}
               className="flex items-center gap-2 hover:opacity-80 transition-opacity"
             >
               <div className="w-8 h-8 bg-gradient-to-r from-[#2cb6c9] to-[#199fb8] rounded-full flex items-center justify-center text-white text-sm font-bold shadow-sm">
@@ -162,7 +181,10 @@ const CustomerNav = () => {
               </span>
             </Link>
             <button
+              type="button"
               onClick={handleLogout}
+              aria-label="Log out"
+              title="Log out"
               className="text-xs px-2 py-1 rounded-lg text-[#3d5969] dark:text-[#bdd5e0] hover:bg-[#edf4f8] dark:hover:bg-[#264551] transition-colors"
             >
               <FontAwesomeIcon icon={faSignOutAlt} className="text-xs" />
@@ -198,6 +220,8 @@ const CustomerNav = () => {
       <div className="md:hidden fixed bottom-4 right-4 z-40">
         <Link
           to="/orders"
+          aria-label="Track my orders"
+          title="Track my orders"
           className="w-12 h-12 rounded-2xl bg-gradient-to-r from-[#19a9bf] to-[#0c8fa5] text-white shadow-2xl flex items-center justify-center"
         >
           <FontAwesomeIcon icon={faMapPinned} className="text-lg" />
@@ -208,15 +232,24 @@ const CustomerNav = () => {
 };
 
 const CustomerLayout = ({ children }) => {
+  const isRoutePending = useRoutePending();
+
   return (
     <div className="min-h-screen flex flex-col bg-[#fff8ef] dark:bg-[#0d1b23]">
       <CustomerNav />
-      <main className="flex-1 relative">
+      <main className="flex-1 relative" aria-busy={isRoutePending || undefined}>
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -top-20 -left-20 h-64 w-64 rounded-full bg-[#ff9e5d]/20 blur-3xl dark:bg-[#2cb6c9]/15" />
           <div className="absolute top-1/3 -right-20 h-72 w-72 rounded-full bg-[#2cb6c9]/20 blur-3xl dark:bg-[#ff9e5d]/10" />
         </div>
-        <div className="relative">{children}</div>
+        <div
+          className={clsx(
+            "relative transition-opacity duration-150",
+            isRoutePending && "opacity-50 delay-150 pointer-events-none",
+          )}
+        >
+          {children}
+        </div>
       </main>
     </div>
   );

@@ -18,3 +18,4 @@ export { default as MenuItemCard } from "./MenuItemCard";
 export { default as CategoryTabs } from "./CategoryTabs";
 export { default as CartSidebar } from "./CartSidebar";
 export { default as QuantitySelector } from "./QuantitySelector";
+export { default as AssignmentStatus } from "./AssignmentStatus";

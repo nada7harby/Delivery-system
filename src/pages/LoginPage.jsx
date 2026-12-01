@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore, useAppStore } from "@/store";
 import { logoUrl } from "@/assets/brand";
-import { getRoleHome, DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/constants";
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/constants";
+import { getSafeRedirect } from "@/routes/routeTable";
 import Button from "@/components/Button";
 import Input from "@/components/Input";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -13,17 +14,24 @@ import {
   faMotorcycle,
   faUserTie,
   faExclamationTriangle,
+  faInfoCircle,
 } from "@/utils/icons";
 
 const LoginPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, isLoading, error, clearError } = useAuthStore();
   const { addToast } = useAppStore();
 
   const [form, setForm] = useState({ email: "", password: "" });
+  const [showRecoveryHelp, setShowRecoveryHelp] = useState(false);
 
+  // Return to the page that sent them here when it is a valid route for their
+  // role; otherwise their dashboard. getSafeRedirect rejects external URLs.
   const goToRoleHome = (user) =>
-    navigate(getRoleHome(user.role), { replace: true });
+    navigate(getSafeRedirect(location.state?.from, user.role), {
+      replace: true,
+    });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -141,10 +149,36 @@ const LoginPage = () => {
                     icon={<FontAwesomeIcon icon={faLock} />}
                     required
                   />
-                  <Link to="#" className="absolute top-0 right-0 text-[11px] font-black text-primary uppercase hover:underline">
+                  {/* This build signs in against local demo accounts only —
+                      there is no account-recovery service, so this explains
+                      that instead of pretending to send a reset email. */}
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryHelp((open) => !open)}
+                    aria-expanded={showRecoveryHelp}
+                    aria-controls="password-recovery-help"
+                    className="absolute top-0 right-0 text-[11px] font-black text-primary uppercase hover:underline"
+                  >
                     Forgot?
-                  </Link>
+                  </button>
                 </div>
+                {showRecoveryHelp && (
+                  <div
+                    id="password-recovery-help"
+                    className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 text-xs leading-relaxed border border-amber-100 dark:border-amber-900/50"
+                  >
+                    <p className="font-bold mb-1">
+                      <FontAwesomeIcon icon={faInfoCircle} className="mr-1.5" aria-hidden="true" />
+                      Password reset isn't available in this demo
+                    </p>
+                    <p>
+                      Accounts are stored in this browser only, so no reset
+                      email can be sent. Use one of the demo accounts below
+                      (password <span className="font-mono font-bold">{DEMO_PASSWORD}</span>),
+                      or create a new account.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {error && (

@@ -76,6 +76,15 @@ const clearRetryTimer = (orderId) => {
   }
 };
 
+// Delivered and cancelled orders are finished: no assignment step may run on
+// them, whatever stale UI or late timer asks for it.
+const isTerminalOrder = (order) =>
+  order?.status === ORDER_STATUS.DELIVERED ||
+  order?.status === ORDER_STATUS.CANCELLED;
+
+const TERMINAL_ASSIGNMENT_ERROR =
+  "This order is finished — driver assignment has stopped.";
+
 const clearDriverResponseTimer = (orderId) => {
   const timerId = driverResponseTimers.get(orderId);
   if (timerId) {
@@ -282,6 +291,11 @@ const useOrderStore = create(
                     newStatus === ORDER_STATUS.CANCELLED
                       ? false
                       : o.isDelayed,
+                  awaitingDriverResponse:
+                    newStatus === ORDER_STATUS.DELIVERED ||
+                    newStatus === ORDER_STATUS.CANCELLED
+                      ? false
+                      : o.awaitingDriverResponse,
                   cancelledAt: isCancellation ? now : o.cancelledAt,
                   cancelledBy: isCancellation
                     ? o.cancelledBy || "system"
@@ -489,6 +503,9 @@ const useOrderStore = create(
       assignDriverByAdmin: (orderId, driverId) => {
         const order = get().getOrderById(orderId);
         if (!order) return { success: false, error: "Order not found" };
+        if (isTerminalOrder(order)) {
+          return { success: false, error: TERMINAL_ASSIGNMENT_ERROR };
+        }
 
         const driver = useDriverStore.getState().getDriverById(driverId);
         if (!driver) return { success: false, error: "Driver not found" };
@@ -803,6 +820,9 @@ const useOrderStore = create(
       driverAcceptOrder: (orderId, driverId) => {
         const order = get().getOrderById(orderId);
         if (!order) return { success: false, error: "Order not found" };
+        if (isTerminalOrder(order)) {
+          return { success: false, error: TERMINAL_ASSIGNMENT_ERROR };
+        }
         if (order.driverId !== driverId) {
           return {
             success: false,
@@ -847,6 +867,12 @@ const useOrderStore = create(
       ) => {
         const order = get().getOrderById(orderId);
         if (!order) return { success: false, error: "Order not found" };
+        // A reject arriving after cancellation (stale driver screen, offline
+        // handler, late timeout) must not wipe the historical driver or flip
+        // assignment back to "searching".
+        if (isTerminalOrder(order)) {
+          return { success: false, error: TERMINAL_ASSIGNMENT_ERROR };
+        }
         if (order.driverId !== driverId) {
           return {
             success: false,
@@ -1094,6 +1120,8 @@ const useOrderStore = create(
                   status: ORDER_STATUS.CANCELLED,
                   updatedAt: now,
                   isDelayed: false,
+                  // Assignment ends here; no driver response is pending.
+                  awaitingDriverResponse: false,
                   cancelledAt: now,
                   cancelledBy: actorRole,
                   cancelReason: reason,

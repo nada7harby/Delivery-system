@@ -43,18 +43,30 @@ const CartItemRow = ({ item, onIncrement, onDecrement, onRemove }) => (
     {/* Quantity */}
     <div className="flex items-center gap-2 flex-shrink-0">
       <Motion.button
+        type="button"
         whileTap={{ scale: 0.85 }}
         onClick={onDecrement}
+        aria-label={
+          item.quantity === 1
+            ? `Remove ${item.name} from cart`
+            : `Decrease quantity of ${item.name}`
+        }
         className="w-8 h-8 rounded-xl bg-[#f8f3e8] dark:bg-[#2a1010] flex items-center justify-center text-primary hover:bg-primary hover:text-white transition-colors font-bold"
       >
         <FontAwesomeIcon icon={faMinus} className="text-xs" />
       </Motion.button>
-      <span className="w-6 text-center font-black text-[#1a0a0a] dark:text-white">
+      <span
+        aria-live="polite"
+        className="w-6 text-center font-black text-[#1a0a0a] dark:text-white"
+      >
+        <span className="sr-only">{item.name} quantity: </span>
         {item.quantity}
       </span>
       <Motion.button
+        type="button"
         whileTap={{ scale: 0.85 }}
         onClick={onIncrement}
+        aria-label={`Increase quantity of ${item.name}`}
         className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-white hover:bg-primary-light transition-colors"
       >
         <FontAwesomeIcon icon={faPlus} className="text-xs" />
